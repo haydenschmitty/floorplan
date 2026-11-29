@@ -1,7 +1,7 @@
 // Per-language, regex-based extraction of imports, exported symbols, HTTP routes and HTTP calls.
 // Deliberately approximate: good enough to draw the map, cheap enough to run on any repo.
 import { forwardIndexOf, importStatements, callArgs } from './common.mjs';
-import { dataRoutes } from './route-tables.mjs';
+import { dataRoutes, rpcMethods } from './route-tables.mjs';
 
 import path from 'node:path';
 
@@ -461,6 +461,7 @@ function extractJs(src, filePath) {
   for (const r of routes.slice(dataAt)) objectRoutes.push([r.line, r.line, r.path]);
 
   routes.push(...keyedRouteTable(code, at));
+  routes.push(...rpcMethods(code, at, tableHandler));
   if (/@nestjs\/common/.test(code) && /@Controller\s*\(/.test(code)) routes.push(...nestRoutes(code, at));
 
   const triggers = /firebase-functions/.test(code) ? firebaseFunctions(code, at, routes, mounts) : [];
@@ -491,7 +492,27 @@ function extractJs(src, filePath) {
   const callables = /\bhttpsCallable\b/.test(code) ? callableCalls(code, at) : { calls: [], wrappers: [] };
   calls.push(...callables.calls);
   if (/\.functions\s*\.\s*invoke\b/.test(code)) calls.push(...edgeInvokeCalls(code, at));
+  calls.push(...rpcCalls(code, at, { envelope: /\bjsonrpc\b/.test(code) }));
   return { imports, symbols, routes, mounts, calls, hosts, ...(routerVars.size ? { routerVars: [...routerVars] } : {}), ...(triggers.length ? { triggers } : {}), ...(callables.wrappers.length ? { callableWrappers: callables.wrappers } : {}) };
+}
+
+// ---------- JSON-RPC calls ----------
+
+const RPC_METHOD = String.raw`[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+`;
+// client.call('orders.list', params), ws.request('orders.list'), rpc.notify('orders.changed'): a dotted method name
+// as a literal first argument (`fn.call(this, …)` never has one)
+const RPC_CALL = new RegExp(String.raw`\.\s*(?:call|request|notify)\s*(?:<[^()]{0,200}>)?\s*\(\s*(["'\x60])(${RPC_METHOD})\1`, 'g');
+// a request written out: { jsonrpc: '2.0', method: 'orders.list' } in JS, `method: "orders.list"` in Swift
+const RPC_METHOD_FIELD = new RegExp(String.raw`(?<![\w$])["']?method["']?\s*:\s*(["'\x60])(${RPC_METHOD})\1`, 'g');
+
+/**
+ * Calls to JSON-RPC methods, as `CALL /<method name>`: they reach only the methods a server declares by that name
+ * (route-tables.mjs rpcMethods). `envelope` also takes `method: 'a.b'` fields, for a file that writes requests out.
+ */
+function rpcCalls(code, at, { envelope = false } = {}) {
+  const out = [...code.matchAll(RPC_CALL)].map((m) => ({ path: '/' + m[2], method: 'CALL', line: at(m.index) }));
+  if (envelope) for (const m of code.matchAll(RPC_METHOD_FIELD)) out.push({ path: '/' + m[2], method: 'CALL', line: at(m.index) });
+  return out;
 }
 
 // ---------- Supabase Edge Functions ----------
@@ -881,6 +902,7 @@ function extractSwift(src) {
     if (!decls.includes(m[3])) decls.push(m[3]);
   }
   const { calls, hosts } = extractCalls(code, at);
+  calls.push(...rpcCalls(code, at, { envelope: true }));
   return { imports, symbols, routes: [], mounts: [], calls, hosts, decls, mentions: swiftMentions(code) };
 }
 
@@ -2389,7 +2411,7 @@ function addDocs(src, lang, r) {
     // a Nest handler is a class method, not a symbol: keep the name found after the decorators
     // (the first symbol below could be the next controller class, or a DTO, in the same file)
     if (rt.framework === 'nest') { const d = commentBefore(lines, rt.line - 1); if (d) rt.doc = d; continue; }
-    if (rt.framework === 'table') { const d = r.symbols?.find((s) => s.name === rt.handler)?.doc; if (d) rt.doc = d; continue; }
+    if (rt.framework === 'table' || rt.framework === 'json-rpc') { const d = r.symbols?.find((s) => s.name === rt.handler)?.doc; if (d) rt.doc = d; continue; }
     // the extractor already named the action; its doc sits above the attributes, where rt.line points
     if (rt.framework === 'aspnet') {
       // read once per line: one action can declare many routes

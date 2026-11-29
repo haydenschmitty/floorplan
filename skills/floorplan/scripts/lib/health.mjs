@@ -685,8 +685,9 @@ function pyRoutes(src, f, out) {
 
 function jsRoutes(src, f, out) {
   // route tables (keyed, listed, Bun.serve's) are checked by the dispatcher or inside the handler, where this can't
-  // see; leaving them out also keeps them from cutting short the code read for the routes around them
-  const routes = (f.routes || []).filter((r) => r.framework !== 'table');
+  // see; leaving them out also keeps them from cutting short the code read for the routes around them. JSON-RPC
+  // methods likewise: the caller signs in when the connection opens, not on each method
+  const routes = (f.routes || []).filter((r) => r.framework !== 'table' && r.framework !== 'json-rpc');
   if (!routes.length && !/\.use\(/.test(src) && !/(^|\/)middleware\.(t|j)s$/.test(f.path) && !/\bAPP_GUARD\b|\.useGlobalGuards\s*\(/.test(src)) return;
   const lines = src.split('\n');
   // NestJS: `{ provide: APP_GUARD, useClass: AuthGuard }` in a module, or `app.useGlobalGuards(new JwtAuthGuard())`

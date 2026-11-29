@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+- **JSON-RPC methods are on the map:** a server that answers JSON-RPC (over a WebSocket or HTTP) had none of its methods on the map, so the screens and apps calling them looked unconnected to the server code. Now a method declared with a dotted name is an endpoint `CALL /<name>`, in the file that declares it:
+  - **Method tables:** a key of a method table passed to an RPC helper (`defineRpcMethods({ 'orders.list': listOrders })`, `new JSONRPCServer({…})`), bound to a function.
+  - **Registration calls:** a name given to `addMethod`, `registerMethod`, `register` or `registerRoute`.
+
+  Clients reach these methods through:
+  - `client.call('orders.list', …)`, `.request(…)` and `.notify(…)`;
+  - a request written out as `{ jsonrpc: '2.0', method: 'orders.list' }`;
+  - Swift's `method: "orders.list"`.
+
+  What doesn't count:
+  - undotted names (`echo`), dotted keys outside an RPC table (labels, settings) and values that aren't functions;
+  - a name built at run time (`` `orders.${x}` ``) and `fn.call(this, …)`.
+
+  Health doesn't judge their sign-in, which happens when the connection opens. The scan summary counts the methods, the calls and the methods they reach.
+
 ## 0.11.0 (2026-11-16)
 
 - **Serverless Framework endpoints are on the map:** a backend whose endpoints are declared in `serverless.yml` rather than in code showed none, so the website's requests to it weren't connected and Health skipped its sign-in check. Endpoints now come from each function's `http` and `httpApi` events (`path` and `method`, `any` and `*`, and the short `http: GET /orders` form) in `serverless.yml`, `serverless-*.yml` and `serverless_*.yml`, including function lists split across files included with `${file(./functions.yml)}`. Each endpoint sits in the file its `handler:` names (`src/orders.create` is `create` in `src/orders.ts`), followed through a file that re-exports it, or into another file's function when the handler only passes the request on to it (`(event) => withEvent(event, options, orders.create)`). Health counts an `authorizer`, `private: true` (an API key) or a sign-in check handed to the wrapper as protecting an endpoint, and still reads the handler for a check of its own. CloudFormation tags (`!Ref`, `!GetAtt`, `!Sub`), `${opt:…}` and `${self:…}` variables and anchors are read without trouble, and the scan summary lists schedules, queues, streams and other background functions for a worker node. Sample configs in test folders add no endpoints. Reported and fixed by @ShehanEk in #131 and #132.

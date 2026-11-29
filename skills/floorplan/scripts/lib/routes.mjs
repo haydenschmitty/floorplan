@@ -241,6 +241,11 @@ export function resolveRoutes(files) {
         for (const name of exportedAs.get(`${f.path}|${r.handler}`) || [r.handler]) routes.push({ file: f.path, method: r.method, path: '/' + name, line: r.line, handler: name, framework: 'firebase', ...(r.doc ? { doc: r.doc } : {}) });
         continue;
       }
+      // a JSON-RPC method is reached by its name alone, whatever the file's routers are mounted under
+      if (r.framework === 'json-rpc') {
+        routes.push({ file: f.path, method: r.method, path: r.path, line: r.line, framework: 'json-rpc', ...(r.handler ? { handler: r.handler } : {}), ...(r.doc ? { doc: r.doc } : {}) });
+        continue;
+      }
       if (r.framework === 'laravel') {
         const ctrl = r.action && classFile.get(r.action.cls.toLowerCase());
         const fn = r.action?.fn;
