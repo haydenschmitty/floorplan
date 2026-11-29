@@ -1,7 +1,7 @@
 // Resolve import specifiers to files in the codebase, or to named external packages.
 import fs from 'node:fs';
 import path from 'node:path';
-import { readJsonLoose, stripJsonComments, MAX_CONFIG_BYTES } from './common.mjs';
+import { readJsonLoose, stripJsonComments, MAX_CONFIG_BYTES, globToRegExp } from './common.mjs';
 
 const P = path.posix;
 
@@ -605,7 +605,32 @@ export function createResolver(root, files) {
     return null;
   }
 
+  // import.meta.glob patterns: './x/*.vue' is relative to the importing file, '/src/x/*.vue' to the Vite root,
+  // taken as the nearest folder above it holding a vite.config or a package.json; a '!' pattern leaves files out.
+  const VITE_CONFIGS = ['vite.config.js', 'vite.config.mjs', 'vite.config.cjs', 'vite.config.ts', 'vite.config.mts', 'vite.config.cts'];
+  const viteRootCache = new Map();
+  const viteRoot = (dir) => {
+    if (viteRootCache.has(dir)) return viteRootCache.get(dir);
+    const top = dir === '.' || dir === '';
+    const found = packageJsons.has(dir) || VITE_CONFIGS.some((n) => fileSet.has(top ? n : `${dir}/${n}`)) ? dir
+      : top ? '.' : viteRoot(P.dirname(dir));
+    viteRootCache.set(dir, found);
+    return found;
+  };
+  const resolveGlob = (from, patterns) => {
+    const dir = P.dirname(from);
+    const compile = (p) => {
+      try { return globToRegExp(P.normalize(P.join(p.startsWith('/') ? viteRoot(dir) : dir, p))); } catch { return null; }
+    };
+    const include = patterns.filter((p) => !p.startsWith('!')).map(compile).filter(Boolean);
+    const exclude = patterns.filter((p) => p.startsWith('!')).map((p) => compile(p.slice(1))).filter(Boolean);
+    const hits = [];
+    for (const p of fileSet) if (include.some((re) => re.test(p)) && !exclude.some((re) => re.test(p))) hits.push(p);
+    return hits.length ? { files: hits.sort() } : { unresolved: true };
+  };
+
   return function resolve(file, imp) {
+    if (imp.glob) return resolveGlob(file.path, imp.glob);
     const lang = file.lang;
     switch (lang) {
       case 'typescript': case 'javascript': case 'vue': case 'svelte': case 'astro': return resolveJs(file.path, imp.spec);

@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **Vite's `import.meta.glob` links the files it loads:** an app that loads its pages or modules with `import.meta.glob('./pages/*.vue')` showed no connection from the loading file to them. Now the loading file is linked to every file the patterns match:
+  - a pattern starting with `./` or `../` is relative to the file, one starting with `/` to the Vite root, taken as the nearest folder above the file holding a `vite.config` or a `package.json`;
+  - an array of patterns counts each one, and a `!` pattern leaves its files out;
+  - the link is lazy unless the call passes `{ eager: true }`.
+
+  A pattern built at run time, or one starting with a Vite alias (`@/pages/*.vue`), stays unlinked.
+
 ## 0.11.0 (2026-11-16)
 
 - **Serverless Framework endpoints are on the map:** a backend whose endpoints are declared in `serverless.yml` rather than in code showed none, so the website's requests to it weren't connected and Health skipped its sign-in check. Endpoints now come from each function's `http` and `httpApi` events (`path` and `method`, `any` and `*`, and the short `http: GET /orders` form) in `serverless.yml`, `serverless-*.yml` and `serverless_*.yml`, including function lists split across files included with `${file(./functions.yml)}`. Each endpoint sits in the file its `handler:` names (`src/orders.create` is `create` in `src/orders.ts`), followed through a file that re-exports it, or into another file's function when the handler only passes the request on to it (`(event) => withEvent(event, options, orders.create)`). Health counts an `authorizer`, `private: true` (an API key) or a sign-in check handed to the wrapper as protecting an endpoint, and still reads the handler for a check of its own. CloudFormation tags (`!Ref`, `!GetAtt`, `!Sub`), `${opt:…}` and `${self:…}` variables and anchors are read without trouble, and the scan summary lists schedules, queues, streams and other background functions for a worker node. Sample configs in test folders add no endpoints. Reported and fixed by @ShehanEk in #131 and #132.
