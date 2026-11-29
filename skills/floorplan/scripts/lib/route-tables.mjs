@@ -81,6 +81,18 @@ function valueEnd(code, i, close) {
   return close;
 }
 
+/** Where the call argument starting at `i` ends: at the next top-level comma or the call's closing `)`. */
+function argumentEnd(code, i) {
+  for (let j = i; j < code.length && j - i < 4000; j++) {
+    const end = literalEnd(code, j);
+    if (end != null) { j = end - 1; continue; }
+    const c = code[j];
+    if (c === '{' || c === '(' || c === '[') j = balancedEnd(code, j) - 1;
+    else if (c === ',' || c === ')') return j;
+  }
+  return Math.min(code.length, i + 4000);
+}
+
 const KEY = /\s*(?:([A-Za-z_$][\w$]*)|"([^"\n]*)"|'([^'\n]*)'|`([^`$\n]*)`)\s*:/y;
 
 /**
@@ -301,6 +313,44 @@ function bunRoutes(code, at, handlerOf) {
     }
   }
   return routes;
+}
+
+// ---------- JSON-RPC methods ----------
+
+// A JSON-RPC method name has at least one dot ('orders.list', 'admin.users.get'): as a key or a first argument,
+// such a string is a method name, where a plain word could be anything
+export const RPC_NAME = /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+$/;
+// a call whose first argument is an object literal: `defineRpcMethods({`, `new JSONRPCServer({`, `rpc.methods({`
+const OBJECT_ARG_CALL = /(?<![\w$])(?:new\s+)?(?:[A-Za-z_$][\w$]*\s*\.\s*)*([A-Za-z_$][\w$]*)\s*(?:<[^()]{0,200}>)?\s*\(\s*\{/g;
+// …that builds a method table: its name says RPC, or ends with "methods"
+const RPC_TABLE_CALLEE = /rpc|methods$/i;
+// server.addMethod('orders.list', listOrders), rpc.register('orders.list', (params) => …)
+const RPC_ADD = /\.\s*(?:addMethod|registerMethod|register|registerRoute)\s*\(\s*(["'`])([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+)\1\s*,\s*/g;
+
+/**
+ * JSON-RPC methods a server declares by name, as endpoints `CALL /<method name>` (framework 'json-rpc'):
+ * the dotted keys of a method table passed to an RPC helper (`defineRpcMethods({ 'orders.list': listOrders })`,
+ * `new jayson.Server({…})` style, when the callee's name says RPC or methods), and `addMethod('orders.list', fn)` /
+ * `register(…)` / `registerRoute(…)`. Only a key or argument bound to a function counts (`handlerOf`, as for
+ * route tables). Undotted names (`echo`) are left out: nothing tells them from any other key.
+ */
+export function rpcMethods(code, at, handlerOf) {
+  if (!/rpc|method|register/i.test(code)) return [];
+  const out = [];
+  for (const m of code.matchAll(OBJECT_ARG_CALL)) {
+    if (!RPC_TABLE_CALLEE.test(m[1])) continue;
+    for (const e of entries(code, m.index + m[0].length - 1)) {
+      if (!RPC_NAME.test(e.key)) continue;
+      const h = handlerOf(e.value);
+      if (h) out.push({ method: 'CALL', path: '/' + e.key, var: null, line: at(e.at), framework: 'json-rpc', ...(h.handler ? { handler: h.handler } : {}) });
+    }
+  }
+  for (const m of code.matchAll(RPC_ADD)) {
+    const from = m.index + m[0].length;
+    const h = handlerOf(code.slice(from, argumentEnd(code, from)));
+    if (h) out.push({ method: 'CALL', path: '/' + m[2], var: null, line: at(m.index), framework: 'json-rpc', ...(h.handler ? { handler: h.handler } : {}) });
+  }
+  return out;
 }
 
 /**

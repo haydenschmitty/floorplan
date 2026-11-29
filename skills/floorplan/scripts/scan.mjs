@@ -329,6 +329,13 @@ for (const a of nuxt.apps) {
 }
 
 line(`HTTP  ${routes.length} route definitions, ${http.length} call->route matches (cross-file links not visible to imports)`);
+const rpcRoutes = routes.filter((r) => r.framework === 'json-rpc');
+if (rpcRoutes.length) {
+  const rpcPaths = new Set(rpcRoutes.map((r) => r.path));
+  const reached = http.filter((h) => h.method === 'CALL' && rpcPaths.has(h.path));
+  const rpcCalls = files.reduce((n, f) => n + (f.calls || []).filter((c) => c.method === 'CALL' && c.path.includes('.')).length, 0);
+  line(`JSON-RPC  ${rpcRoutes.length} method(s) declared, ${rpcCalls} call(s) by name, ${reached.length} call->method matches, ${new Set(reached.map((h) => h.path)).size} method(s) reached`);
+}
 const httpDir = new Map();
 for (const h of http) {
   const k = `${dirOf(h.from, depthFor(h.from))} -> ${dirOf(h.to, depthFor(h.to))}`;
