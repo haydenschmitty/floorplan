@@ -20,6 +20,7 @@ import { resolveRoutes, matchCalls, matchWayfinder, inertiaLinks } from './lib/r
 import { nuxtAutoImports } from './lib/nuxt.mjs';
 import { serverlessRoutes } from './lib/serverless.mjs';
 import { edgeFunctionRoutes } from './lib/supabase-functions.mjs';
+import { vercelFunctionRoutes } from './lib/vercel-functions.mjs';
 
 const args = parseArgs(process.argv.slice(2));
 const unattended = unattendedMode(args);
@@ -187,6 +188,8 @@ const serverless = serverlessRoutes(files, (p) => { try { return fs.readFileSync
 routes.push(...serverless.routes);
 // Supabase Edge Functions: each one's address under /functions/v1 (lib/supabase-functions.mjs)
 const edge = edgeFunctionRoutes(files, routes, (p) => { try { return fs.readFileSync(path.join(root, p), 'utf8'); } catch { return ''; } });
+// Vercel Functions outside Next.js: each file in a project's api/ folder answers at its own address (lib/vercel-functions.mjs)
+const vercel = vercelFunctionRoutes(files, routes, (p) => { try { return fs.readFileSync(path.join(root, p), 'utf8'); } catch { return ''; } }, { imports: [...edgeMap.values()] });
 const http = matchCalls(files, routes);
 // Laravel: Wayfinder's named routes and controller actions, and the Inertia page each endpoint opens
 const wayfinderLinks = matchWayfinder(files, routes, (p) => { try { return fs.readFileSync(path.join(root, p), 'utf8'); } catch { return ''; } });
@@ -371,6 +374,11 @@ if (fbRoutes.length || triggers.length) {
 if (edge.functions.length) {
   const n = edge.functions.reduce((a, x) => a + x.routes, 0);
   line(`SUPABASE EDGE FUNCTIONS  ${edge.functions.length} function(s), ${n} endpoint(s) under /functions/v1: ${edge.functions.slice(0, 8).map((x) => x.name).join(', ')}${edge.functions.length > 8 ? ' …' : ''}`);
+  line();
+}
+if (vercel.functions.length) {
+  const n = vercel.functions.reduce((a, x) => a + x.routes, 0);
+  line(`VERCEL FUNCTIONS  ${vercel.functions.length} function(s), ${n} endpoint(s) under /api: ${vercel.functions.slice(0, 8).map((x) => x.path).join(', ')}${vercel.functions.length > 8 ? ' …' : ''}`);
   line();
 }
 
