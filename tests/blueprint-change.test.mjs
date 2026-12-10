@@ -10,6 +10,7 @@ import { REPO, makeProject, shopApp, run, readGraph, readJson, writeJson, routeK
 
 const FIXTURE = path.join(REPO, 'tests', 'fixtures', 'blueprint');
 const FAKE = path.join(REPO, 'tests', 'fixtures', 'fake-cli', 'fake-claude.mjs');
+const FAKE_AGY = path.join(REPO, 'tests', 'fixtures', 'fake-cli', 'fake-agy.mjs');
 const servers = [], roots = [];
 after(async () => {
   await Promise.all(servers.filter((s) => s.exitCode === null).map((s) => new Promise((resolve) => { s.once('exit', resolve); s.kill(); })));
@@ -17,20 +18,23 @@ after(async () => {
 });
 
 /** The sample blueprint, drawn, with its map server answering through the stand-in agent's `replies`. */
-async function served(replies, root) {
+async function served(replies, root, { agent = 'claude' } = {}) {
   if (!root) {
     root = makeProject({});
     fs.cpSync(FIXTURE, root, { recursive: true });
     run('plan.mjs', root);
-    run('build.mjs', root, '--no-claude-md', '--agent', 'claude');
+    run('build.mjs', root, '--no-claude-md', '--agent', agent);
   }
   roots.push(root);
   const changes = path.join(root, 'replies.json');
   writeJson(changes, replies);
   const log = path.join(root, 'fake.log');
   const port = 20000 + Math.floor(Math.random() * 20000);
+  const cliEnv = agent === 'antigravity'
+    ? { FLOORPLAN_CLAUDE: path.join(root, 'no-such-cli'), FLOORPLAN_CODEX: path.join(root, 'no-such-cli'), FLOORPLAN_ANTIGRAVITY: FAKE_AGY }
+    : { FLOORPLAN_CLAUDE: FAKE, FLOORPLAN_CODEX: path.join(root, 'no-such-cli'), FLOORPLAN_ANTIGRAVITY: path.join(root, 'no-such-cli') };
   const server = spawn(process.execPath, [path.join(root, 'floorplan', 'serve.mjs'), '--port', String(port), '--no-open'], {
-    cwd: root, env: { ...process.env, FLOORPLAN_NO_PROMPTS: '1', FLOORPLAN_ENGINE: '', FLOORPLAN_CLAUDE: FAKE, FAKE_LOG: log, FAKE_CHANGES: changes }, stdio: ['ignore', 'pipe', 'pipe'],
+    cwd: root, env: { ...process.env, FLOORPLAN_NO_PROMPTS: '1', FLOORPLAN_ENGINE: '', ...cliEnv, FAKE_LOG: log, FAKE_CHANGES: changes }, stdio: ['ignore', 'pipe', 'pipe'],
   });
   servers.push(server);
   const base = await new Promise((resolve, reject) => {
@@ -150,4 +154,18 @@ test('a map of real code cannot be changed this way', async () => {
   const s = await served([withRefunds()], root);
   const [failure] = pick(await s.change('add refunds'), 'failure');
   assert.match(failure.message, /Only a blueprint can be changed from the map/);
+});
+
+test('Antigravity changes a blueprint read-only, retries with --conversation, and supports undo', async () => {
+  const broken = withRefunds((p) => { p.endpoints.at(-1).file = 'api/src/routes/refund.ts'; });
+  const s = await served([broken, withRefunds()], null, { agent: 'antigravity' });
+  const events = await s.change('also plan out refunds');
+  assert.deepEqual(pick(events, 'failure'), []);
+  assert.equal(pick(events, 'answer')[0].title, 'Planned out refunds');
+  const [first, retry] = s.calls();
+  assert.ok(first.settings.permissions.deny.includes('write_file(*)'), 'writes are denied');
+  assert.equal(retry.args[retry.args.indexOf('--conversation') + 1], 'agy-conv-1234');
+  assert.ok(routeKeys(readGraph(s.root)).includes('POST /api/refunds'));
+  assert.deepEqual(await s.undo(), { ok: true, left: 0 });
+  assert.ok(!routeKeys(readGraph(s.root)).includes('POST /api/refunds'));
 });
