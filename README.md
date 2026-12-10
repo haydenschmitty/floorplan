@@ -199,7 +199,7 @@ Start a new chat and ask for a floorplan, or type `$floorplan`. The map's Ask ba
 Signed in with Antigravity (`agy login`):
 
 ```bash
-agy plugin install https://github.com/johnkattenhorn/floorplan
+agy plugin install https://github.com/haydenschmitty/floorplan
 ```
 
 Start a new session and ask for a floorplan, or type `/floorplan`. The map's Ask bar runs on your own Antigravity sign-in, with no API key. More in [Floorplan in Antigravity](docs/antigravity.md).

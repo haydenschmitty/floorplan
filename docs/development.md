@@ -10,6 +10,8 @@
 .codex-plugin/
   plugin.json          the same plugin for Codex (same skill, same version)
   icon.png
+.antigravity-plugin/
+  plugin.json          the same plugin for Antigravity (same skill, same version)
 .agents/plugins/
   marketplace.json     this repo as a Codex marketplace
 skills/floorplan/
@@ -58,7 +60,7 @@ claude plugin install floorplan@floorplan
 
 A plugin installed from a local folder runs straight from it, so edits apply in the next session with no update step.
 
-To try it in Codex, see [Trying a working copy](codex.md#trying-a-working-copy). Codex copies a local plugin when you add it, so run `codex plugin add floorplan@floorplan` again after each change. `--agent claude|codex|none` on build.mjs (or `FLOORPLAN_AGENT`) and `--engine claude|codex` on serve.mjs let you try either agent's map from anywhere.
+To try it in Codex, see [Trying a working copy](codex.md#trying-a-working-copy). Codex copies a local plugin when you add it, so run `codex plugin add floorplan@floorplan` again after each change. To try it in Antigravity, run `agy plugin install /path/to/floorplan` ([Floorplan in Antigravity](antigravity.md)). `--agent claude|codex|antigravity|none` on build.mjs (or `FLOORPLAN_AGENT`) and `--engine claude|codex|antigravity` on serve.mjs let you try any agent's map from anywhere.
 
 The scripts also run on their own, which is the fastest way to work on them:
 
@@ -201,7 +203,7 @@ An engine must be read-only in a way its CLI enforces, not only because the prom
    npm test
    claude plugin validate . --profile directory
    ```
-2. Bump `version` in `.claude-plugin/plugin.json` and `.codex-plugin/plugin.json`, and the version badge in `README.md`.
+2. Bump `version` in `.claude-plugin/plugin.json`, `.codex-plugin/plugin.json` and `.antigravity-plugin/plugin.json`, and the version badge in `README.md`.
 3. Rename `## Unreleased` in `CHANGELOG.md` to `## X.Y.Z (YYYY-MM-DD)`.
 4. Write the release's fingerprints, after the version bump:
    ```bash

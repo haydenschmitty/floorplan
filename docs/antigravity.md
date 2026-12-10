@@ -12,7 +12,7 @@ Floorplan works in [Antigravity](https://antigravity.google) the same way it wor
 **From a terminal**, with the [Antigravity CLI](https://antigravity.google/docs/getting-started):
 
 ```bash
-agy plugin install https://github.com/johnkattenhorn/floorplan
+agy plugin install https://github.com/haydenschmitty/floorplan
 ```
 
 Or from a local clone:
