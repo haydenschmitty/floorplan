@@ -1,5 +1,5 @@
-// Which coding agent is running the skill: Claude Code or Codex. The map records it, so its Ask bar and
-// "Fix with …" prompts name the right one, and serve.mjs answers through the same CLI.
+// Which coding agent is running the skill: Claude Code, Codex or Antigravity. The map records it, so its
+// Ask bar and "Fix with …" prompts name the right one, and serve.mjs answers through the same CLI.
 // --agent <name> (or FLOORPLAN_AGENT) decides; otherwise each agent is recognised by the variables it sets
 // for every command it runs, and anything else is taken to be Claude Code. Adding an agent is an entry here.
 // "none" is for maps made without an agent session (in CI, in scripts, from your own tooling): the map then
@@ -9,6 +9,7 @@ import { isUnattended } from './common.mjs';
 const DETECT = {
   claude: () => false, // the default
   codex: (env) => !!(env.CODEX_THREAD_ID || env.CODEX_SESSION_ID),
+  antigravity: (env) => !!(env.ANTIGRAVITY_AGENT || env.ANTIGRAVITY_CONVERSATION_ID || env.ANTIGRAVITY_APP_DATA_DIR),
   none: () => false, // only when asked for, or in unattended mode
 };
 export const AGENTS = Object.keys(DETECT);
@@ -20,16 +21,20 @@ export function detectAgent(args = {}, env = process.env) {
   return AGENTS.find((a) => DETECT[a](env)) || 'claude';
 }
 
-const CLI_NAMES = { claude: 'the Claude Code CLI', codex: 'Codex' };
+const CLI_INFO = {
+  claude: { label: 'the Claude Code CLI', cmd: 'claude', re: /claude/i },
+  codex: { label: 'Codex', cmd: 'codex', re: /codex/i },
+  antigravity: { label: 'Antigravity', cmd: 'agy', re: /antigravity|agy/i },
+};
 /**
  * What the CLI answering the map's questions is called, for open.mjs: its usual name, or, when its --version
  * names another program (a wrapper installed under the same command, `devin 3000.11.238` answering to
- * `claude`), that program, so the label never claims Claude Code or Codex for something else.
+ * `claude`), that program, so the label never claims Claude Code, Codex or Antigravity for something else.
  */
 export function cliLabel(engine, version = '') {
-  const usual = CLI_NAMES[engine] || CLI_NAMES.claude;
+  const info = CLI_INFO[engine] || CLI_INFO.claude;
   const v = String(version || '').trim();
   const named = /^([A-Za-z][\w.-]{0,40})\s+v?\d/.exec(v)?.[1];
-  if (!named || new RegExp(engine === 'codex' ? 'codex' : 'claude', 'i').test(v)) return usual;
-  return `${named}, found as the ${engine === 'codex' ? 'codex' : 'claude'} command`;
+  if (!named || info.re.test(v)) return info.label;
+  return `${named}, found as the ${info.cmd} command`;
 }

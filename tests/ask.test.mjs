@@ -17,7 +17,7 @@ async function serve(env) {
   const log = path.join(root, `fake-${servers.length}.log`);
   const port = 20000 + Math.floor(Math.random() * 20000);
   const server = spawn(process.execPath, [path.join(root, 'floorplan', 'serve.mjs'), '--port', String(port), '--no-open'], {
-    cwd: root, env: { ...process.env, FLOORPLAN_NO_PROMPTS: '1', FLOORPLAN_ENGINE: '', FAKE_LOG: log, ...env }, stdio: ['ignore', 'pipe', 'pipe'],
+    cwd: root, env: { ...process.env, FLOORPLAN_NO_PROMPTS: '1', FLOORPLAN_ENGINE: '', FLOORPLAN_ANTIGRAVITY: path.join(root, 'no-such-cli'), FAKE_LOG: log, ...env }, stdio: ['ignore', 'pipe', 'pipe'],
   });
   servers.push(server);
   const base = await new Promise((resolve, reject) => {
@@ -145,6 +145,52 @@ test('--engine picks one CLI and never falls back to the other', async () => {
   const [failure] = pick(await ask(s, 'Anything?'), 'failure');
   assert.equal(failure.code, 'cli_missing');
   assert.match(failure.message, /Codex not found/);
+});
+
+test('with only Antigravity installed, questions run through agy, read-only, with session resume', async () => {
+  const s = await serve({ FLOORPLAN_CLAUDE: path.join(root, 'no-such-cli'), FLOORPLAN_CODEX: path.join(root, 'no-such-cli'), FLOORPLAN_ANTIGRAVITY: path.join(FAKE, 'fake-agy.mjs') });
+  assert.equal(s.page.engine, 'antigravity');
+  assert.equal(s.page.cli, true);
+  assert.equal(s.page.version, '1.5.28');
+
+  const events = await ask(s, 'How do refunds work?');
+  assert.deepEqual(pick(events, 'progress').map((p) => p.text), ['Searching the map for "refund"', 'Reading shop-api/routes/orders.js']);
+  const [answer] = pick(events, 'answer');
+  assert.equal(answer.title, 'Refunds');
+  assert.deepEqual(answer.items.map((i) => i.id), ['f:shop-api/routes/orders.js']);
+  assert.equal(answer.session, 'agy-conv-1234');
+
+  const [second] = pick(await ask(s, 'Who can ask for one?', answer.session), 'answer');
+  assert.equal(second.session, 'agy-conv-1234');
+
+  const [firstCall, secondCall] = s.calls();
+  assert.ok(firstCall.args.includes('--sandbox'), 'runs in terminal sandbox');
+  assert.ok(firstCall.args.includes('--disable-slash-commands'), 'slash command expansion disabled');
+  assert.equal(firstCall.args[firstCall.args.indexOf('--input-format') + 1], 'stream-json');
+  assert.equal(firstCall.args[firstCall.args.indexOf('--output-format') + 1], 'stream-json');
+  assert.deepEqual(firstCall.settings.permissions.allow, ['command(node floorplan/query.mjs)']);
+  assert.ok(firstCall.settings.permissions.deny.includes('write_file(*)'), 'writes are denied');
+  assert.ok(firstCall.settings.permissions.deny.includes('mcp(*)'), 'MCP is denied');
+  assert.ok(firstCall.settings.permissions.deny.some((r) => r.endsWith('/floorplan/index.html)')), 'generated map page is off limits');
+  assert.equal(firstCall.msg.event, 'user');
+  assert.match(firstCall.input, /How do refunds work\?/);
+  assert.match(firstCall.input, /node floorplan\/query\.mjs/);
+  assert.equal(secondCall.args[secondCall.args.indexOf('--conversation') + 1], 'agy-conv-1234');
+  assert.equal(secondCall.input, 'Who can ask for one?');
+});
+
+test('a signed-out Antigravity CLI reports not_logged_in, and --engine antigravity never falls back', async () => {
+  const s = await serve({ FLOORPLAN_CLAUDE: path.join(root, 'no-such-cli'), FLOORPLAN_CODEX: path.join(root, 'no-such-cli'), FLOORPLAN_ANTIGRAVITY: path.join(FAKE, 'fake-agy.mjs') });
+  const [failure] = pick(await ask(s, 'SIGNED-OUT question'), 'failure');
+  assert.equal(failure.code, 'not_logged_in');
+  assert.equal(pick(await ask(s, 'SIGNED-OUT again'), 'answer').length, 0);
+
+  const missing = await serve({ FLOORPLAN_ENGINE: 'antigravity', FLOORPLAN_CLAUDE: path.join(FAKE, 'fake-claude.mjs'), FLOORPLAN_CODEX: path.join(FAKE, 'fake-codex.mjs'), FLOORPLAN_ANTIGRAVITY: path.join(root, 'no-such-cli') });
+  assert.equal(missing.page.cli, false);
+  assert.equal(missing.page.want, 'antigravity');
+  const [missFail] = pick(await ask(missing, 'Anything?'), 'failure');
+  assert.equal(missFail.code, 'cli_missing');
+  assert.match(missFail.message, /Antigravity not found/);
 });
 
 // Windows: a newer npm install of Claude Code has the real program at <npm>/node_modules/@anthropic-ai/claude-code/bin/claude.exe, no cli.js, and only
