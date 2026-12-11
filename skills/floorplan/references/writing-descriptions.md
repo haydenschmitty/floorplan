@@ -13,6 +13,10 @@ This guide covers the names and descriptions in `descriptions/*.json` and the `l
 
 Use `"developers"` only when the user asks for it, or the map is plainly for an engineering team (a library, an SDK, infrastructure code). If you're unsure, use `"everyone"`.
 
+## Language
+
+`architecture.json` has an optional top-level `"language"` (`"en"`, `"pt-BR"`). When it is set (or when the user asked for the map in that language), write every `project.summary`, node `label`/`summary`, `descriptions/*.json` `name`/`description`, `flows` title/description/notes, and `tour` title/notes in that language. Keep external product names (Stripe, Shopify, Postgres, SendGrid) and code paths/URLs as they are.
+
 ## Where they go
 
 `describe.mjs` writes one worksheet per module (`floorplan/.cache/worksheets/<key>.md`) and a matching skeleton (`floorplan/descriptions/<key>.json`):

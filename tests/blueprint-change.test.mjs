@@ -105,7 +105,7 @@ test('a change is checked, saved and drawn, with what changed highlighted', asyn
   // undo puts the plan and the map back
   assert.deepEqual(await s.undo(), { ok: true, left: 0 });
   assert.ok(!routeKeys(readGraph(s.root)).includes('POST /api/refunds'));
-  assert.deepEqual(await s.undo(), { ok: false, error: 'Nothing to undo.' });
+  assert.deepEqual(await s.undo(), { ok: false, errorCode: 'nothing_to_undo', error: 'Nothing to undo.' });
 });
 
 test('a plan that fails the checks goes back to the agent once, with the problems', async () => {

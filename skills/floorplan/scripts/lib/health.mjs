@@ -1435,6 +1435,18 @@ export function buildHealth({ graph, scan, arch, root }) {
       kind: 'secret', severity: sev,
       title: n === 1 ? `A secret key is written into ${one ? one.split('/').pop() : `${group.length} more files`}` : `${n} passwords or keys are written into ${one ? one.split('/').pop() : `${group.length} more files`}`,
       detail: `${one ? `${nameOf(one)} (${one})` : plural(group.length, 'file')} contains ${n === 1 ? kindText : `${n} secrets (${kindText})`}. Anyone who can see the code can use ${n === 1 ? 'it' : 'them'} to get into ${svcs.size ? [...svcs].slice(0, 4).join(', ') : 'the services they unlock'} as you${frontend ? ', and this code is sent to every visitor’s browser' : ''}. Treat ${n === 1 ? 'it' : 'them'} as leaked: move ${n === 1 ? 'it' : 'them'} out of the code and replace ${n === 1 ? 'it with a new one' : 'them with new ones'}.`,
+      i18n: {
+        title: n === 1 ? 'health.issue.secret.titleOne' : 'health.issue.secret.titleMany',
+        detail: n === 1 ? 'health.issue.secret.detailOne' : 'health.issue.secret.detailMany',
+        params: {
+          count: n,
+          target: one ? one.split('/').pop() : { $t: 'health.issue.secret.moreFiles', count: group.length },
+          subject: one ? `${nameOf(one)} (${one})` : { $t: 'viewer.countFiles', count: group.length },
+          kindText: { $lookup: 'health.issue.secret.kinds', value: kindText },
+          services: svcs.size ? [...svcs].slice(0, 4).join(', ') : { $t: 'health.issue.secret.defaultServices' },
+          frontend: frontend ? { $t: 'health.issue.secret.frontendTail' } : '',
+        },
+      },
       items, notes, locations,
       fix: [
         `Security fix: hard-coded secrets. Do not print, echo or repeat any secret value in your replies, commits or logs.`,
@@ -1482,6 +1494,11 @@ export function buildHealth({ graph, scan, arch, root }) {
       detail: tracked
         ? `${f.path} holds ${plural(secretVars.length, 'password or key', 'passwords and keys')} and is committed, so everyone with access to the code (and its history) can read them. This file is meant to stay on your computer only.`
         : `${f.path} holds ${plural(secretVars.length, 'password or key', 'passwords and keys')} and isn’t listed in .gitignore, so the next commit will upload it with your code.`,
+      i18n: {
+        title: tracked ? 'health.issue.envFile.titleTracked' : 'health.issue.envFile.titleUntracked',
+        detail: tracked ? 'health.issue.envFile.detailTracked' : 'health.issue.envFile.detailUntracked',
+        params: { file: f.path, count: secretVars.length },
+      },
       items: it ? [it] : [], notes: it ? { [it]: `${f.path}: ${secretVars.slice(0, 6).map((v) => v.name).join(', ')}${secretVars.length > 6 ? '…' : ''}` } : {},
       locations: secretVars.map((v) => ({ file: f.path, line: v.line })),
       fix: [
@@ -1533,6 +1550,17 @@ export function buildHealth({ graph, scan, arch, root }) {
       id: 'public-env', kind: 'public-env-secret', severity: sev,
       title: vars.length === 1 ? `${names[0]} is sent to every visitor’s browser` : `${vars.length} secret keys are sent to every visitor’s browser`,
       detail: `Settings whose names start with NEXT_PUBLIC_, VITE_ and the like are copied into the code your site sends to every visitor, where anyone can read them in their browser’s developer tools. ${vars.length === 1 ? `${names[0]} looks like a secret key` : `${names.slice(0, 4).join(', ')}${vars.length > 4 ? '…' : ''} look like secret keys`}${svcs.length ? ` (for ${svcs.slice(0, 4).join(', ')})` : ''}, so anyone could use ${vars.length === 1 ? 'it' : 'them'} as you: run up your bill, send messages as you, or reach your data.${sev === 'medium' ? ' Right now only server code seems to read it, so it may not have reached a browser yet, but the name invites that.' : ''}`,
+      i18n: {
+        title: vars.length === 1 ? 'health.issue.publicEnv.titleOne' : 'health.issue.publicEnv.titleMany',
+        detail: vars.length === 1 ? 'health.issue.publicEnv.detailOne' : 'health.issue.publicEnv.detailMany',
+        params: {
+          count: vars.length,
+          name: names[0],
+          names: `${names.slice(0, 4).join(', ')}${vars.length > 4 ? '…' : ''}`,
+          services: svcs.length ? { $t: 'health.issue.publicEnv.forServices', services: svcs.slice(0, 4).join(', ') } : '',
+          serverOnly: sev === 'medium' ? { $t: 'health.issue.publicEnv.serverOnly' } : '',
+        },
+      },
       items, notes, locations,
       fix: [
         `Security fix: secret keys in public environment variables (the browser gets every variable with these prefixes). Do not print, echo or repeat any key value.`,
@@ -1585,6 +1613,15 @@ export function buildHealth({ graph, scan, arch, root }) {
           id: 'rls:' + repo, kind: 'database-rules', severity: 'high',
           title: open.length === 1 ? `Anyone can read and change your ${list[0]} table` : `Anyone can read and change ${open.length} of your database tables`,
           detail: `Your app talks to Supabase with a public key that every visitor’s browser has. Row-level security is what stops one person from reading or changing someone else’s rows, and it’s off for ${open.length === 1 ? `the ${list[0]} table` : `${list.slice(0, 6).join(', ')}${list.length > 6 ? ` and ${list.length - 6} more` : ''}`}. Without it, anyone can use that key to read, change or delete every row${open.length === 1 ? '' : ' in them'}. If your app only reaches the database from its own server, the risk is lower, but switching it on is still the safe default.`,
+          i18n: {
+            title: open.length === 1 ? 'health.issue.rls.titleOne' : 'health.issue.rls.titleMany',
+            detail: open.length === 1 ? 'health.issue.rls.detailOne' : 'health.issue.rls.detailMany',
+            params: {
+              count: open.length,
+              table: list[0],
+              tables: list.length > 6 ? { $join: [list.slice(0, 6).join(', '), { $t: 'viewer.andMore', count: list.length - 6 }], sep: ' ' } : list.join(', '),
+            },
+          },
           items, notes,
           locations: open.map(([, t]) => t.off || { file: t.file, line: t.line }),
           fix: [
@@ -1615,6 +1652,20 @@ export function buildHealth({ graph, scan, arch, root }) {
           id: 'rls-unsure:' + repo, kind: 'database-rules', severity: 'medium',
           title: unsure.length === 1 ? `Floorplan can’t tell whether your ${list[0]} table is protected` : `Floorplan can’t tell whether ${unsure.length} of your database tables are protected`,
           detail: `A migration (${where[0].file.split('/').pop()}, line ${where[0].line}) switches row-level security ${unsure[0][1].dyn.on ? 'on' : 'off'} with SQL it puts together as it runs, so Floorplan can’t see which tables it covers. If ${unsure.length === 1 ? `the ${list[0]} table` : `any of ${list.slice(0, 6).join(', ')}${list.length > 6 ? ` or ${list.length - 6} more` : ''}`} ends up without it, anyone with your app’s public key could read or change every row there. Worth checking once in the Supabase dashboard, where a table without it is marked “RLS disabled”.`,
+          i18n: {
+            title: unsure.length === 1 ? 'health.issue.rlsUnsure.titleOne' : 'health.issue.rlsUnsure.titleMany',
+            detail: 'health.issue.rlsUnsure.detail',
+            params: {
+              count: unsure.length,
+              table: list[0],
+              file: where[0].file.split('/').pop(),
+              line: where[0].line,
+              state: { $t: unsure[0][1].dyn.on ? 'health.issue.rlsUnsure.stateOn' : 'health.issue.rlsUnsure.stateOff' },
+              tables: unsure.length === 1
+                ? { $t: 'health.issue.rlsUnsure.oneTable', table: list[0] }
+                : { $t: 'health.issue.rlsUnsure.anyOfTables', tables: `${list.slice(0, 6).join(', ')}${list.length > 6 ? ` (+${list.length - 6})` : ''}` },
+            },
+          },
           items, notes,
           locations: where.map((w) => ({ file: w.file, line: w.line })),
           fix: [
@@ -1647,6 +1698,18 @@ export function buildHealth({ graph, scan, arch, root }) {
           id: 'open-policy:' + repo, kind: 'database-rules', severity: 'medium',
           title: loose.length === 1 ? `A database rule lets anyone change your ${short(loose[0].table)} table` : `${loose.length} database rules let anyone change your data`,
           detail: `${loose.length === 1 ? `The rule “${loose[0].policy}” lets anyone` : `These rules let anyone`}${loose.some((pol) => pol.signedOut) ? ', even people who aren’t signed in,' : ''} ${loose.length === 1 ? rowsOf(loose[0].cmd, short(loose[0].table)) : `add, change or delete rows in ${[...new Set(loose.map((pol) => short(pol.table)))].slice(0, 5).join(', ')}`}. If a table is a public form (like a waitlist or contact form), letting anyone add rows is fine; otherwise limit it to signed-in users and their own rows.`,
+          i18n: {
+            title: loose.length === 1 ? 'health.issue.openPolicy.titleOne' : 'health.issue.openPolicy.titleMany',
+            detail: loose.length === 1 ? 'health.issue.openPolicy.detailOne' : 'health.issue.openPolicy.detailMany',
+            params: {
+              count: loose.length,
+              table: short(loose[0].table),
+              policy: loose[0].policy,
+              action: { $t: `health.issue.openPolicy.action.${['insert', 'update', 'delete'].includes(loose[0].cmd) ? loose[0].cmd : 'all'}`, table: short(loose[0].table) },
+              tables: [...new Set(loose.map((pol) => short(pol.table)))].slice(0, 5).join(', '),
+              signedOut: loose.some((pol) => pol.signedOut) ? { $t: 'health.issue.openPolicy.signedOut' } : '',
+            },
+          },
           items, notes,
           locations: loose.map((pol) => ({ file: pol.file, line: pol.line })),
           fix: [
@@ -1686,15 +1749,17 @@ export function buildHealth({ graph, scan, arch, root }) {
     const what = files ? 'files' : 'data';
     const deploy = { Firestore: 'firestore:rules', Storage: 'storage', 'Realtime Database': 'database' }[service];
     const shown = [...writes, ...deepWrites, ...reads, ...(expired ? [expired] : [])];
-    let title, detail, severity;
+    let title, detail, severity, i18n;
     if (until && writes.length) {
       severity = 'high';
       title = `Your Firebase ${service} is open to anyone until ${longDate(until.until)}`;
       detail = `${base} still has Firebase’s “test mode” rules: anyone can read and change ${files ? 'every file' : 'everything'} until ${longDate(until.until)}, without signing in or using your app. After that date every request is refused and the app stops working, so replace them with real rules rather than moving the date.`;
+      i18n = { title: 'health.issue.firebaseRules.titleUntil', detail: 'health.issue.firebaseRules.detailUntil', params: { service, file: base, date: { $date: until.until.toISOString() }, target: { $t: files ? 'health.issue.firebaseRules.everyFile' : 'health.issue.firebaseRules.everything' } } };
     } else if (writes.length) {
       severity = 'high';
       title = files ? 'Anyone can upload, replace or delete your Firebase files' : `Anyone can change or delete your Firebase ${service} data`;
       detail = `A rule in ${base} (line ${writes[0].line}, at ${writes[0].where}) lets anyone, signed in or not, ${files ? 'upload, replace or delete files' : 'add, change or delete data'}. Your app’s Firebase settings are in every visitor’s browser, so anyone can use them to reach your ${service} directly, without going through your app.`;
+      i18n = { title: files ? 'health.issue.firebaseRules.titleWriteFiles' : 'health.issue.firebaseRules.titleWriteData', detail: 'health.issue.firebaseRules.detailWrite', params: { service, file: base, line: writes[0].line, where: writes[0].where, ops: { $t: files ? 'health.issue.firebaseRules.opsFiles' : 'health.issue.firebaseRules.opsData' } } };
     } else if (deepWrites.length || reads.length) {
       severity = 'medium';
       title = reads.length && !deepWrites.length ? `Anyone can read everything in your Firebase ${service}` : `Anyone can change part of your Firebase ${service}`;
@@ -1702,14 +1767,19 @@ export function buildHealth({ graph, scan, arch, root }) {
         reads.length ? `A rule in ${base} (line ${reads[0].line}) lets anyone read every ${files ? 'file' : 'record'}, including data that may belong to your users. If everything there is meant to be public, that’s fine; otherwise it needs a sign-in check.` : '',
         deepWrites.length ? `A rule in ${base} (line ${deepWrites[0].line}) lets anyone ${deepWrites[0].createOnly ? 'add to' : 'change'} ${deepWrites[0].where} without signing in. If that’s a public form (like a waitlist or contact form), that can be fine; otherwise it needs a sign-in check.` : '',
       ].filter(Boolean).join(' ');
+      const detailParts = [];
+      if (reads.length) detailParts.push({ $t: 'health.issue.firebaseRules.detailRead', file: base, line: reads[0].line, item: { $t: files ? 'health.issue.firebaseRules.itemFile' : 'health.issue.firebaseRules.itemRecord' } });
+      if (deepWrites.length) detailParts.push({ $t: 'health.issue.firebaseRules.detailDeepWrite', file: base, line: deepWrites[0].line, where: deepWrites[0].where, verb: { $t: deepWrites[0].createOnly ? 'health.issue.firebaseRules.verbAdd' : 'health.issue.firebaseRules.verbChange' } });
+      i18n = { title: reads.length && !deepWrites.length ? 'health.issue.firebaseRules.titleReadAll' : 'health.issue.firebaseRules.titleChangePart', detail: { $join: detailParts, sep: ' ' }, params: { service } };
     } else {
       severity = 'medium';
       title = `Your Firebase ${service} test-mode rules ran out on ${longDate(expired.until)}`;
       detail = `${base} has Firebase’s “test mode” rules, which stopped allowing access on ${longDate(expired.until)}. Every read and write is now refused, so the parts of the app that use ${service} won’t work. Replace them with real rules instead of moving the date, which would open everything to anyone again.`;
+      i18n = { title: 'health.issue.firebaseRules.titleExpired', detail: 'health.issue.firebaseRules.detailExpired', params: { service, file: base, date: { $date: expired.until.toISOString() } } };
     }
     const it = itemFor(f.path);
     issues.push({
-      id: 'firebase-rules:' + f.path, kind: 'database-rules', severity, title, detail,
+      id: 'firebase-rules:' + f.path, kind: 'database-rules', severity, title, detail, i18n,
       items: it ? [it] : [], notes: it ? { [it]: shown.slice(0, 4).map((r) => `line ${r.line}: ${r.text}`).join(' · ') } : {},
       locations: shown.map((r) => ({ file: f.path, line: r.line })),
       fix: [
@@ -1738,6 +1808,7 @@ export function buildHealth({ graph, scan, arch, root }) {
       id: 'stripe-webhook:' + file, kind: 'stripe-webhook', severity: 'high',
       title: `Anyone could fake a Stripe payment in ${nameOf(file)}`,
       detail: `${file.split('/').pop()} acts on Stripe events (like “${x.events[0]}”) without checking Stripe’s signature, so anyone who finds the address can send a fake “payment succeeded” message and get orders, credits or a subscription for free. Stripe signs every real event; checking that signature takes a few lines.`,
+      i18n: { title: 'health.issue.stripeWebhook.title', detail: 'health.issue.stripeWebhook.detail', params: { name: nameOf(file), file: file.split('/').pop(), event: x.events[0] } },
       items, notes: Object.fromEntries(items.map((id) => [id, id.startsWith('r:') ? 'Receives Stripe events without checking they’re real' : `line ${x.line}: handles ${x.events.join(', ')} without checking Stripe’s signature`])),
       locations: [{ file, line: x.line }],
       fix: [
@@ -1771,6 +1842,14 @@ export function buildHealth({ graph, scan, arch, root }) {
       detail: cred.length
         ? `${cred[0].file.split('/').pop()} lets any website call this server from a visitor’s browser and send along their login cookies. So a site a signed-in user happens to visit could quietly read their data or act as them. Allow only your own app’s address instead.`
         : `${filesC.length === 1 ? filesC[0].split('/').pop() : `${filesC.length} files`} tell browsers that any website may call this server. That’s fine for a public API that doesn’t use login cookies (for example one that checks a token in the Authorization header); otherwise, allow only your own app’s address.`,
+      i18n: {
+        title: cred.length ? 'health.issue.cors.titleCred' : 'health.issue.cors.titleOpen',
+        detail: cred.length ? 'health.issue.cors.detailCred' : 'health.issue.cors.detailOpen',
+        params: {
+          file: cred.length ? cred[0].file.split('/').pop() : filesC[0].split('/').pop(),
+          subject: filesC.length === 1 ? filesC[0].split('/').pop() : { $t: 'viewer.countFiles', count: filesC.length },
+        },
+      },
       items, notes,
       locations: cors.map((c) => ({ file: c.file, line: c.line })),
       fix: [
@@ -2040,6 +2119,7 @@ export function buildHealth({ graph, scan, arch, root }) {
         id: 'misplaced-guard:' + repo, kind: 'unprotected-endpoint', severity: 'high',
         title: 'A login check is in the wrong place, so it does nothing',
         detail: `On ${plural(list.length, 'endpoint')} the login check (@${list[0].fnd.misplaced}) is written above the route line instead of below it. Flask only sees what's below, so ${list.length === 1 ? 'it is' : 'they are'} open to anyone even though ${list.length === 1 ? 'it looks' : 'they look'} protected.`,
+        i18n: { title: 'health.issue.misplacedGuard.title', detail: 'health.issue.misplacedGuard.detail', params: { count: list.length, guard: list[0].fnd.misplaced } },
         items: list.slice(0, 24).map((e) => 'r:' + e.i),
         notes: Object.fromEntries(list.slice(0, 24).map((e) => ['r:' + e.i, `@${e.fnd.misplaced} sits above the route line, so it is skipped`])),
         locations: list.map((e) => ({ file: e.r.f, line: e.r.l })),
@@ -2054,6 +2134,7 @@ export function buildHealth({ graph, scan, arch, root }) {
         id: 'no-auth:' + repo, kind: 'unprotected-endpoint', severity: 'medium',
         title: `None of ${repoName ? `${repoName}’s` : 'your'} endpoints check who is calling`,
         detail: `${plural(list.length, 'endpoint')} answer anyone who knows the address, with no login check in the code. That's fine only if this server is private (for example behind a company network or a gateway that checks logins); otherwise anyone could read or change its data.`,
+        i18n: { title: repoName ? 'health.issue.noAuth.titleRepo' : 'health.issue.noAuth.titleDefault', detail: 'health.issue.noAuth.detail', params: { repo: repoName, count: list.length } },
         items: list.slice(0, 24).map((e) => 'r:' + e.i),
         notes: Object.fromEntries(list.slice(0, 24).map((e) => ['r:' + e.i, e.write ? 'Changes data, no login check' : 'No login check'])),
         locations: list.map((e) => ({ file: e.r.f, line: e.r.l })),
@@ -2077,6 +2158,12 @@ export function buildHealth({ graph, scan, arch, root }) {
       if (reads.length) parts.push(sv(reads.length, 'endpoint that returns data', 'endpoints that return data'));
       const nOpen = writes.length + reads.length;
       const hookText = hooks.length ? `${sv(hooks.length, 'webhook (an automatic message from another service) is', 'webhooks (automatic messages from another service) are')} accepted without checking that ${hooks.length === 1 ? 'it really comes' : 'they really come'} from that service, so anyone could send fake ones. Some providers can't sign their messages; if so, that's expected.` : '';
+      const i18nParts = [];
+      if (writes.length) i18nParts.push({ $t: 'health.issue.openEndpoints.partWrite', count: writes.length });
+      if (reads.length) i18nParts.push({ $t: 'health.issue.openEndpoints.partRead', count: reads.length });
+      const i18nDetail = [];
+      if (i18nParts.length) i18nDetail.push({ $t: 'health.issue.openEndpoints.detailOpen', count: nOpen, file: file.split('/').pop(), parts: { $join: i18nParts, sep: { $t: 'viewer.ask.and' }, pad: true }, guarded: fileGuarded > 0 ? { $t: 'health.issue.openEndpoints.guarded', count: fileGuarded } : '' });
+      if (hooks.length) i18nDetail.push({ $t: i18nParts.length ? 'health.issue.openEndpoints.alsoHooks' : 'health.issue.openEndpoints.onlyHooks', count: hooks.length });
       issues.push({
         id: 'open-endpoints:' + file, kind: 'unprotected-endpoint', severity: sev,
         title: writes.length ? `Anyone could change data through ${nameOf(file)}` : hooks.length ? `Anyone could send fake events to ${nameOf(file)}` : `Anyone could read data from ${nameOf(file)}`,
@@ -2084,6 +2171,11 @@ export function buildHealth({ graph, scan, arch, root }) {
           parts.length ? `${file.split('/').pop()} has ${parts.join(' and ')} with no login check, so anyone who finds the address can use ${nOpen === 1 ? 'it' : 'them'}${fileGuarded > 0 ? ` (${sv(fileGuarded, 'other endpoint', 'other endpoints')} in the same file ${fileGuarded === 1 ? 'is' : 'are'} protected)` : ''}. If ${nOpen === 1 ? 'it is' : 'some are'} meant to be public, that's fine; otherwise ${nOpen === 1 ? 'it needs' : 'they need'} a login check.` : '',
           parts.length && hooks.length ? `It also accepts ${sv(hooks.length, 'webhook', 'webhooks')} without checking who sent ${hooks.length === 1 ? 'it' : 'them'}.` : hookText,
         ].filter(Boolean).join(' '),
+        i18n: {
+          title: writes.length ? 'health.issue.openEndpoints.titleWrite' : hooks.length ? 'health.issue.openEndpoints.titleHook' : 'health.issue.openEndpoints.titleRead',
+          detail: { $join: i18nDetail, sep: ' ' },
+          params: { name: nameOf(file) },
+        },
         items: list.slice(0, 24).map((e) => 'r:' + e.i),
         notes: Object.fromEntries(list.slice(0, 24).map((e) => ['r:' + e.i, e.webhook ? 'Webhook with no visible signature check' : e.write ? 'Changes data, no login check' : 'Returns data, no login check'])),
         locations: list.map((e) => ({ file: e.r.f, line: e.r.l })),
@@ -2160,6 +2252,11 @@ export function buildHealth({ graph, scan, arch, root }) {
         id: 'unused:' + (nid || 'other'), kind: 'unused-file', severity: 'low',
         title: list.length === 1 ? `A file in ${where} looks unused` : `${list.length} files in ${where} look unused`,
         detail: `Nothing in the app imports or calls ${list.length === 1 ? 'this file' : 'these files'} (${lines.toLocaleString('en-US')} lines). Leftover code confuses AI assistants, which may edit or copy the wrong version. Double-check before deleting: some files are loaded in ways the map can't see.`,
+        i18n: {
+          title: list.length === 1 ? 'health.issue.unused.titleOne' : 'health.issue.unused.titleMany',
+          detail: 'health.issue.unused.detail',
+          params: { count: list.length, where: nid ? where : { $t: 'health.issue.unused.otherAreas' }, lines: { $num: lines } },
+        },
         items: list.slice(0, 24).map((f) => 'f:' + f.p),
         notes: Object.fromEntries(list.slice(0, 24).map((f) => ['f:' + f.p, `Nothing uses this file (${f.loc.toLocaleString('en-US')} lines)`])),
         locations: list.map((f) => ({ file: f.p, line: 1 })),
@@ -2176,6 +2273,11 @@ export function buildHealth({ graph, scan, arch, root }) {
       id: 'large-files', kind: 'large-file', severity: huge.length ? 'medium' : 'low',
       title: big.length === 1 ? 'One file is very large' : `${big.length} files are very large`,
       detail: `${big.length === 1 ? 'This file has' : 'These files each have'} over 1,000 lines${huge.length ? ` (the biggest has ${big[0].loc.toLocaleString('en-US')})` : ''}. AI assistants read and edit big files less reliably: they lose track of what's where and can break one part while fixing another. Splitting them into smaller files by job makes future changes safer.`,
+      i18n: {
+        title: big.length === 1 ? 'health.issue.largeFiles.titleOne' : 'health.issue.largeFiles.titleMany',
+        detail: big.length === 1 ? 'health.issue.largeFiles.detailOne' : 'health.issue.largeFiles.detailMany',
+        params: { count: big.length, biggest: huge.length ? { $t: 'health.issue.largeFiles.biggest', lines: { $num: big[0].loc } } : '' },
+      },
       items: big.slice(0, 24).map((f) => 'f:' + f.p),
       notes: Object.fromEntries(big.slice(0, 24).map((f) => ['f:' + f.p, `${f.loc.toLocaleString('en-US')} lines${f.tooLarge ? ': too big for Floorplan to read, so what it connects to and any secrets in it weren’t checked' : ''}`])),
       locations: big.map((f) => ({ file: f.p, line: 1 })),
@@ -2192,6 +2294,7 @@ export function buildHealth({ graph, scan, arch, root }) {
       id: 'localhost-url', kind: 'hardcoded-url', severity: 'low',
       title: 'The app points at your own computer’s address',
       detail: `${filesL.length === 1 ? 'A frontend file' : `${filesL.length} frontend files`} call${filesL.length === 1 ? 's' : ''} a fixed “localhost” address. That only works on your machine; once the app is online those calls will fail for everyone else.`,
+      i18n: { title: 'health.issue.localhost.title', detail: 'health.issue.localhost.detail', params: { count: filesL.length } },
       items: filesL.slice(0, 24).map((p) => 'f:' + p),
       notes: Object.fromEntries(filesL.slice(0, 24).map((p) => ['f:' + p, `localhost address on line ${local.filter((x) => x.file === p).map((x) => x.line).join(', ')}`])),
       locations: local,
@@ -2214,7 +2317,7 @@ export function buildHealth({ graph, scan, arch, root }) {
 // (or uses Supabase) but the scan found nothing for the check to look at.
 function whatWasChecked({ graph, scan, perRepo, live, usesSupabase, supabaseTables, firebaseFiles, findings }) {
   const out = [];
-  const add = (check, label, checked, text, loud) => out.push({ check, label, checked, text, ...(loud ? { loud: true } : {}) });
+  const add = (check, label, checked, text, loud, i18n) => out.push({ check, label, checked, text, ...(loud ? { loud: true } : {}), ...(i18n ? { i18n } : {}) });
 
   const found = graph.routes.filter((r) => !TEST_FILE.test(r.f)).length;
   const checkedRoutes = [...perRepo.values()].reduce((s, pr) => s + pr.total, 0);
@@ -2227,28 +2330,58 @@ function whatWasChecked({ graph, scan, perRepo, live, usesSupabase, supabaseTabl
   }
   if (checkedRoutes) add('endpoints', 'Endpoint sign-in', true, found > checkedRoutes
     ? `checked ${checkedRoutes} of the ${found} endpoints found (the others are set up in a way Floorplan can’t check yet, or belong to scripts and tests)`
-    : `checked ${plural(checkedRoutes, 'endpoint')}`);
-  else if (found) add('endpoints', 'Endpoint sign-in', false, `not checked: ${plural(found, 'endpoint')} found, but set up in a way Floorplan can’t check for a login yet`);
-  else if (servers.length) add('endpoints', 'Endpoint sign-in', false, `not checked: no endpoints found, but ${servers[0].file} looks like it runs a server (${servers[0].what})${servers.length > 1 ? `, and so ${servers.length === 2 ? 'does 1 other file' : `do ${servers.length - 1} other files`}` : ''}. Its endpoints may be set up in a way Floorplan doesn’t recognise yet, so nothing checked whether they need a login.`, true);
-  else add('endpoints', 'Endpoint sign-in', false, 'not checked: no endpoints found. If your app has a server, it may use a setup Floorplan doesn’t recognise yet.');
+    : `checked ${plural(checkedRoutes, 'endpoint')}`, false, {
+      label: 'health.checked.endpoints.label',
+      text: found > checkedRoutes ? 'health.checked.endpoints.some' : 'health.checked.endpoints.all',
+      params: { checked: checkedRoutes, found, count: checkedRoutes },
+    });
+  else if (found) add('endpoints', 'Endpoint sign-in', false, `not checked: ${plural(found, 'endpoint')} found, but set up in a way Floorplan can’t check for a login yet`, false, {
+    label: 'health.checked.endpoints.label', text: 'health.checked.endpoints.foundNoneChecked', params: { count: found },
+  });
+  else if (servers.length) add('endpoints', 'Endpoint sign-in', false, `not checked: no endpoints found, but ${servers[0].file} looks like it runs a server (${servers[0].what})${servers.length > 1 ? `, and so ${servers.length === 2 ? 'does 1 other file' : `do ${servers.length - 1} other files`}` : ''}. Its endpoints may be set up in a way Floorplan doesn’t recognise yet, so nothing checked whether they need a login.`, true, {
+    label: 'health.checked.endpoints.label', text: 'health.checked.endpoints.servers',
+    params: { file: servers[0].file, what: servers[0].what, others: servers.length > 1 ? { $t: servers.length === 2 ? 'health.checked.endpoints.serversOtherOne' : 'health.checked.endpoints.serversOtherMany', count: servers.length - 1 } : '' },
+  });
+  else add('endpoints', 'Endpoint sign-in', false, 'not checked: no endpoints found. If your app has a server, it may use a setup Floorplan doesn’t recognise yet.', false, {
+    label: 'health.checked.endpoints.label', text: 'health.checked.endpoints.none',
+  });
 
-  if (usesSupabase && supabaseTables) add('supabase', 'Supabase table rules', true, `checked ${plural(supabaseTables, 'table')} in the migrations`);
-  else if (usesSupabase) add('supabase', 'Supabase table rules', false, 'not checked: the app uses Supabase, but no migrations that create tables were found. Tables made in the Supabase dashboard can’t be checked from the code.', true);
-  else add('supabase', 'Supabase table rules', false, 'no Supabase found');
+  if (usesSupabase && supabaseTables) add('supabase', 'Supabase table rules', true, `checked ${plural(supabaseTables, 'table')} in the migrations`, false, {
+    label: 'health.checked.supabase.label', text: 'health.checked.supabase.checked', params: { count: supabaseTables },
+  });
+  else if (usesSupabase) add('supabase', 'Supabase table rules', false, 'not checked: the app uses Supabase, but no migrations that create tables were found. Tables made in the Supabase dashboard can’t be checked from the code.', true, {
+    label: 'health.checked.supabase.label', text: 'health.checked.supabase.noMigrations',
+  });
+  else add('supabase', 'Supabase table rules', false, 'no Supabase found', false, {
+    label: 'health.checked.supabase.label', text: 'health.checked.supabase.none',
+  });
 
   const firebaseJson = scan.files.some((f) => /(^|\/)firebase\.json$/.test(f.path));
-  if (firebaseFiles.length) add('firebase', 'Firebase rules', true, `checked ${plural(firebaseFiles.length, 'rules file')}`);
-  else add('firebase', 'Firebase rules', false, firebaseJson ? 'not checked: the project uses Firebase, but no rules files were found. Rules set in the Firebase console can’t be checked from the code.' : 'no rules files found');
+  if (firebaseFiles.length) add('firebase', 'Firebase rules', true, `checked ${plural(firebaseFiles.length, 'rules file')}`, false, {
+    label: 'health.checked.firebase.label', text: 'health.checked.firebase.checked', params: { count: firebaseFiles.length },
+  });
+  else add('firebase', 'Firebase rules', false, firebaseJson ? 'not checked: the project uses Firebase, but no rules files were found. Rules set in the Firebase console can’t be checked from the code.' : 'no rules files found', false, {
+    label: 'health.checked.firebase.label', text: firebaseJson ? 'health.checked.firebase.noRules' : 'health.checked.firebase.none',
+  });
 
   const stripe = scan.files.filter((f) => live(f.path) && findings(f.path).some((x) => x.k === 'stripe-unsigned' || x.k === 'stripe-signed')).length;
   // Stripe.net is `using Stripe;`, listed as the NuGet package Stripe
   const usesStripe = (scan.externals || []).some((e) => e.name === 'stripe' || /^@stripe\//.test(e.name || '') || (e.eco === 'nuget' && e.name === 'Stripe'));
-  if (stripe) add('stripe', 'Stripe webhooks', true, `checked ${plural(stripe, 'file')} that receive${stripe === 1 ? 's' : ''} Stripe events`);
-  else add('stripe', 'Stripe webhooks', false, usesStripe ? 'the app uses Stripe, but no code that receives its events was found' : 'no Stripe code found');
+  if (stripe) add('stripe', 'Stripe webhooks', true, `checked ${plural(stripe, 'file')} that receive${stripe === 1 ? 's' : ''} Stripe events`, false, {
+    label: 'health.checked.stripe.label', text: 'health.checked.stripe.checked', params: { count: stripe },
+  });
+  else add('stripe', 'Stripe webhooks', false, usesStripe ? 'the app uses Stripe, but no code that receives its events was found' : 'no Stripe code found', false, {
+    label: 'health.checked.stripe.label', text: usesStripe ? 'health.checked.stripe.noHandlers' : 'health.checked.stripe.none',
+  });
 
   const readable = scan.files.filter((f) => ['code', 'config', 'docs'].includes(f.category));
   const big = readable.filter((f) => f.tooLarge).length;
-  add('secrets', 'Secrets in code', readable.length > big, `read ${plural(readable.length - big, 'file')}${big ? `; ${plural(big, 'file')} too big to read ${big === 1 ? 'wasn’t' : 'weren’t'} checked` : ''}`);
+  const readN = readable.length - big;
+  add('secrets', 'Secrets in code', readN > 0, `read ${plural(readN, 'file')}${big ? `; ${plural(big, 'file')} too big to read ${big === 1 ? 'wasn’t' : 'weren’t'} checked` : ''}`, false, {
+    label: 'health.checked.secrets.label',
+    text: !big ? 'health.checked.secrets.read' : big === 1 && readN !== 1 ? 'health.checked.secrets.readWithBigOne' : 'health.checked.secrets.readWithBig',
+    params: { count: readN, read: readN, big },
+  });
   return out;
 }
 

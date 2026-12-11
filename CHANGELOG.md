@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **French localization and engine selection from PR #94 are integrated with the current map:** language and model preferences, optional Devin CLI and Cloud engines, and a manually registered MCP server now work alongside the Brazilian Portuguese catalog. The existing auto, light and dark theme options remain available. The security documentation describes the optional network and CLI behavior.
+
+- **The map's interface is available in Portuguese (Brazil):** the viewer now includes English and Brazilian Portuguese labels, a Language button, browser-language detection and a saved preference. `architecture.json` can set `"language": "pt-BR"` so the map opens in the language used for its descriptions. Health findings, the guided tour, screens, recent work and exported copies use the selected interface language. Switching languages also updates an open board, and translated Health details keep generated secret types and database actions in Portuguese.
+
 ## 0.11.0 (2026-11-16)
 
 - **Serverless Framework endpoints are on the map:** a backend whose endpoints are declared in `serverless.yml` rather than in code showed none, so the website's requests to it weren't connected and Health skipped its sign-in check. Endpoints now come from each function's `http` and `httpApi` events (`path` and `method`, `any` and `*`, and the short `http: GET /orders` form) in `serverless.yml`, `serverless-*.yml` and `serverless_*.yml`, including function lists split across files included with `${file(./functions.yml)}`. Each endpoint sits in the file its `handler:` names (`src/orders.create` is `create` in `src/orders.ts`), followed through a file that re-exports it, or into another file's function when the handler only passes the request on to it (`(event) => withEvent(event, options, orders.create)`). Health counts an `authorizer`, `private: true` (an API key) or a sign-in check handed to the wrapper as protecting an endpoint, and still reads the handler for a check of its own. CloudFormation tags (`!Ref`, `!GetAtt`, `!Sub`), `${opt:…}` and `${self:…}` variables and anchors are read without trouble, and the scan summary lists schedules, queues, streams and other background functions for a worker node. Sample configs in test folders add no endpoints. Reported and fixed by @ShehanEk in #131 and #132.

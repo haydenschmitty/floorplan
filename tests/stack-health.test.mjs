@@ -254,6 +254,8 @@ test('a whole app: each mistake becomes one plain-English issue with a fix to pa
     const [policy] = byId('open-policy:');
     assert.equal(policy.severity, 'medium');
     assert.match(policy.detail, /public form/);
+    assert.equal(policy.i18n.params.action.$t, 'health.issue.openPolicy.action.insert');
+    assert.equal(policy.i18n.params.action.table, 'waitlist');
 
     // Firebase: test mode with its date, open storage, and a database anyone can read
     const fb = Object.fromEntries(byId('firebase-rules:').map((i) => [i.id.split(':')[1], i]));

@@ -27,21 +27,22 @@
   const addPill = () => {
     const k = document.querySelector('#context .k');
     if (!k || k.querySelector('.bp-pill')) return;
-    k.insertAdjacentHTML('beforeend', '<span class="bp-pill" title="' + T('Planned, not built yet: every card is a part the system would need.') + '">' + T('Blueprint') + '</span>');
+    k.insertAdjacentHTML('beforeend', `<span class="bp-pill" title="${h(SC.t('blueprint.pillTitle'))}">${h(SC.t('blueprint.pill'))}</span>`);
   };
   SC.on('render', addPill);
   SC.on('ready', addPill);
 
-  const ACCESS = { public: T('anyone'), 'signed-in': T('signed-in users'), team: T('only the team that runs the service'), webhook: T('the service that sends it, which must prove it'), internal: T('only our own services') };
+  const accessLabel = (k) => ({ public: SC.t('blueprint.accessPublic'), 'signed-in': SC.t('blueprint.accessSignedIn'), team: SC.t('blueprint.accessTeam'), webhook: SC.t('blueprint.accessWebhook'), internal: SC.t('blueprint.accessInternal') }[k] || k);
+  const ACCESS = { public: 'anyone', 'signed-in': 'signed-in users', team: 'only the team that runs the service', webhook: 'the service that sends it, which must prove it', internal: 'only our own services' };
   /** "for signed-in users: managers of that location", or the open question when nobody decided. */
   const whoMay = (r) => !r.access ? T('who may use it isn’t decided yet: ask me')
     : `${T('for')} ${r.access === 'signed-in' && r.who ? r.who : ACCESS[r.access] || r.access}${r.publicBecause ? `, ${T('because')} ${r.publicBecause.replace(/\.$/, '')}` : ''}`;
 
   SC.addPanelSection('overview', () => ({
-    html: `<div class="sec"><h3>Blueprint</h3>
-      <p class="pd">${T('Planned{from}, not built yet. Every dashed card is a part the system would need.{pick}', { from: BP.source ? T(' from <b>{source}</b>', { source: h(BP.source) }) : '', pick: SC.exported ? '' : T(' Pick one and choose <b>{build}</b> to start on it.', { build: T('Build this with {agent}', { agent: h(A.name) }) }) })}</p>
+    html: `<div class="sec"><h3>${h(SC.t('blueprint.heading'))}</h3>
+      <p class="pd">${SC.t('blueprint.planned', { source: BP.source ? SC.t('blueprint.plannedFrom', { source: h(BP.source) }) : '', buildHint: SC.exported ? '' : SC.t('blueprint.buildHint', { agent: h(A.name) }) })}</p>
       ${BP.stack?.length ? `<div class="tags" style="margin-top:10px">${BP.stack.map((s) => `<span class="tag">${h(s)}</span>`).join('')}</div>` : ''}
-      ${BP.assumptions?.length ? `<h3 style="margin-top:14px">${T('Assumptions')}</h3><ul class="bp-list">${BP.assumptions.map((a) => `<li>${h(a)}</li>`).join('')}</ul>` : ''}
+      ${BP.assumptions?.length ? `<h3 style="margin-top:14px">${h(SC.t('blueprint.assumptions'))}</h3><ul class="bp-list">${BP.assumptions.map((a) => `<li>${h(a)}</li>`).join('')}</ul>` : ''}
     </div>`,
   }));
 
@@ -81,21 +82,21 @@
     if (id.startsWith('r:')) {
       const r = SC.routes[+id.slice(2)];
       if (!r) return '';
-      const text = !r.access ? T('Not decided yet.{listed}', { listed: SC.graph.health ? T(' The design review lists it.') : '' }) : `${Cap(r.access === 'signed-in' && r.who ? r.who : ACCESS[r.access] || r.access)}.${r.publicBecause ? T(' Open on purpose: {why}', { why: r.publicBecause }) : ''}`;
-      return `<div class="sec"><h3>${T('Who may use it')}</h3><p class="pd">${h(text)}</p></div>`;
+      const text = !r.access ? SC.t('blueprint.notDecided', { reviewHint: SC.graph.health ? SC.t('blueprint.reviewListsIt') : '' }) : `${Cap(r.access === 'signed-in' && r.who ? r.who : accessLabel(r.access))}.${r.publicBecause ? SC.t('blueprint.openOnPurpose', { reason: r.publicBecause }) : ''}`;
+      return `<div class="sec"><h3>${h(SC.t('blueprint.whoMayUseTitle'))}</h3><p class="pd">${h(text)}</p></div>`;
     }
     const i = SC.info(id);
     if (SC.exported || !i || (i.type === 'node' && i.n.kind === 'external') || !filesIn(id).length) return '';
     return {
-      html: `<div class="sec"><h3>${T('Build it')}</h3><p class="pd">${T('A ready request for {app} to build {what} the way the plan describes.', { app: h(A.app), what: T(i.type === 'file' ? 'this file' : 'this part') })}</p>
-        <div class="actions"><button class="btn soft" data-bp-build>${SC.iconI('spark')}${T('Build this with {agent}', { agent: h(A.name) })}</button></div></div>`,
+      html: `<div class="sec"><h3>${h(SC.t('blueprint.buildIt'))}</h3><p class="pd">${h(SC.t('blueprint.buildItDesc', { app: A.app, what: i.type === 'file' ? SC.t('blueprint.thisFile') : SC.t('blueprint.thisPart') }))}</p>
+        <div class="actions"><button class="btn soft" data-bp-build>${SC.iconI('spark')}${h(SC.t('blueprint.buildWith', { agent: A.name }))}</button></div></div>`,
       bind: (el) => el.querySelector('[data-bp-build]')?.addEventListener('click', (ev) => {
         ev.stopPropagation();
         const prompt = buildPrompt(id);
         SC.modal({
-          title: `Build this with ${A.name}`,
-          html: `<p class="hc-hint">Copy this request and paste it into <b>${h(A.app)}</b>, opened in your project folder.</p><pre>${h(prompt)}</pre>`,
-          actions: [{ label: 'Copy prompt', primary: true, icon: 'copy', onClick: () => { SC.copy(prompt).then((ok) => { if (ok) SC.toast(`Copied. Paste it into ${A.app}.`); }); } }],
+          title: SC.t('blueprint.buildWith', { agent: A.name }),
+          html: `<p class="hc-hint">${SC.t('blueprint.modalHint', { app: h(A.app) })}</p><pre>${h(prompt)}</pre>`,
+          actions: [{ label: SC.t('blueprint.copyPrompt'), primary: true, icon: 'copy', onClick: () => { SC.copy(prompt).then((ok) => { if (ok) SC.toast(SC.t('blueprint.copiedToast', { app: A.app })); }); } }],
         });
       }),
     };

@@ -648,12 +648,12 @@ async function changePlan(res, send, body) {
 /** Puts back the files a change replaced (the newest first), and redraws. */
 function undoChange() {
   const all = fs.existsSync(historyDir) ? fs.readdirSync(historyDir).sort() : [];
-  if (!all.length) return { ok: false, error: 'Nothing to undo.' };
+  if (!all.length) return { ok: false, errorCode: 'nothing_to_undo', error: 'Nothing to undo.' };
   const dir = path.join(historyDir, all[all.length - 1]);
   restore(dir);
   try { skillScript('plan.mjs'); skillScript('build.mjs', '--no-claude-md'); } catch (e) {
     console.error(`✗ Undo couldn't redraw the plan: ${e.message || e}`);
-    return { ok: false, error: 'Couldn’t redraw the previous plan. The details are in the map server’s output.' };
+    return { ok: false, errorCode: 'redraw_failed', error: 'Couldn’t redraw the previous plan. The details are in the map server’s output.' };
   }
   fs.rmSync(dir, { recursive: true, force: true });
   return { ok: true, left: all.length - 1 };
@@ -771,7 +771,7 @@ const server = http.createServer((req, res) => {
         let body = {}; try { body = JSON.parse(raw); } catch {}
         if (url.pathname === '/api/settings') {
           const st = {};
-          if (body.lang === 'en' || body.lang === 'fr') st.lang = body.lang;
+          if (body.lang === 'en' || body.lang === 'fr' || body.lang === 'pt-BR') st.lang = body.lang;
           if (body.configured === true) st.configured = true;
           if (typeof body.useMcp === 'boolean') st.useMcp = body.useMcp;
           if (typeof body.devinKey === 'string' && body.devinKey.trim()) {
@@ -808,7 +808,7 @@ const server = http.createServer((req, res) => {
       return;
     }
     if (req.method === 'POST' && url.pathname === '/api/plan/undo') {
-      const r = changing ? { ok: false, error: 'A change is still being made.' } : undoChange();
+      const r = changing ? { ok: false, errorCode: 'change_in_progress', error: 'A change is still being made.' } : undoChange();
       res.writeHead(200, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify(r));
     }
     if (req.method === 'POST' && url.pathname === '/api/cancel') { for (const c of running.values()) c.kill(); res.writeHead(204); return res.end(); }
@@ -824,7 +824,7 @@ const server = http.createServer((req, res) => {
         } catch (e) {
           console.error(`✗ Couldn't export the map: ${e.message}`);
           res.writeHead(500, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ error: e.plain ? e.message : 'The map’s server couldn’t export it. The details are in its output.' }));
+          res.end(JSON.stringify({ ...(e.plain ? {} : { errorCode: 'export_failed' }), error: e.plain ? e.message : 'The map’s server couldn’t export it. The details are in its output.' }));
         }
       });
       return;

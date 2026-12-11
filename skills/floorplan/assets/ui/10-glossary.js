@@ -6,11 +6,10 @@
   const SC = window.Floorplan;
   if (!SC) return;
 
-  // [English name, English explanation, French name, French explanation, aliases...]. Aliases are
-  // matched as whole words, ignoring case, except those marked with a leading "=" (matched exactly,
-  // so "REST" doesn't fire on "the rest"). English and French aliases both match, whatever language
-  // the map's descriptions are written in; the popover shows the viewer's language.
-  const TERMS = [
+  // [display name, plain explanation, aliases...], loaded from the active locale dictionary.
+  // Aliases are matched as whole words, ignoring case, except those marked with a leading "="
+  // (matched exactly, so "REST" doesn't fire on "the rest").
+  const FRENCH_TERMS = [
     ['API', 'The way programs talk to each other: one asks for something (prices, an order) and the other answers.', 'API', 'La façon dont les programmes se parlent : l\'un demande quelque chose (des prix, une commande) et l\'autre répond.', 'API', 'APIs', 'API client', 'client API'],
     ['Endpoint', 'One specific request the app can receive, like "mark this order shipped"; each has its own web address.', 'Endpoint', 'Une requête précise que l\'app peut recevoir, comme « marquer cette commande expédiée » ; chacun a sa propre adresse web.', 'endpoint', 'endpoints'],
     ['Webhook', 'A message another service sends your app automatically when something happens there, like "a payment went through".', 'Webhook', 'Un message qu\'un autre service envoie automatiquement à ton app quand quelque chose s\'y passe, comme « un paiement est passé ».', 'webhook', 'webhooks'],
@@ -59,19 +58,28 @@
     ['Script', 'A small program run by hand for a one-off job, like fixing or importing data.', 'Script', 'Un petit programme lancé à la main pour un travail ponctuel, comme corriger ou importer des données.', 'script', 'scripts'],
     ['OAuth', 'The standard behind "Sign in with…" buttons: it lets one app use another on your behalf without sharing your password.', 'OAuth', 'La norme derrière les boutons « Se connecter avec… » : elle permet à une app d\'en utiliser une autre en ton nom sans partager ton mot de passe.', 'OAuth'],
   ];
-
-  const exact = new Map(), loose = new Map(), alts = [];
-  TERMS.forEach(([en, enText, fr, frText, ...aliases], i) => {
-    for (let a of aliases) {
-      const strict = a.startsWith('=');
-      if (strict) a = a.slice(1);
-      (strict ? exact : loose).set(strict ? a : a.toLowerCase(), i);
-      alts.push(a);
-    }
-  });
   const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  alts.sort((a, b) => b.length - a.length);
-  const RE = new RegExp(`(?<![\\w./-])(?:${alts.map(esc).join('|')})(?![\\w/]|-\\w|\\.\\w)`, 'gi');
+  let TERMS = [], exact = new Map(), loose = new Map(), RE = null;
+  function rebuild() {
+    const raw = SC.lang?.() === 'fr'
+      ? FRENCH_TERMS.map(([, , name, text, ...aliases]) => [name, text, ...aliases])
+      : SC.i18n?.raw?.('glossary.terms');
+    TERMS = Array.isArray(raw) ? raw : [];
+    exact = new Map();
+    loose = new Map();
+    const alts = [];
+    TERMS.forEach(([name, text, ...aliases], i) => {
+      for (let a of aliases) {
+        const strict = a.startsWith('=');
+        if (strict) a = a.slice(1);
+        (strict ? exact : loose).set(strict ? a : a.toLowerCase(), i);
+        alts.push(a);
+      }
+    });
+    alts.sort((a, b) => b.length - a.length);
+    RE = alts.length ? new RegExp(`(?<![\\p{L}\\p{N}_./-])(?:${alts.map(esc).join('|')})(?![\\p{L}\\p{N}_/]|-[\\p{L}\\p{N}_]|\\.[\\p{L}\\p{N}_])`, 'giu') : null;
+  }
+  rebuild();
   const termOf = (m) => exact.has(m) ? exact.get(m) : loose.has(m.toLowerCase()) ? loose.get(m.toLowerCase()) : -1;
 
   // Where to look, and what to leave alone.
@@ -81,7 +89,7 @@
   const isMono = (el) => /mono|monospace/i.test(el.style?.fontFamily || '');
 
   function annotate(scope, targets) {
-    if (!scope || SC.technical()) return;
+    if (!scope || SC.technical() || !RE) return;
     const used = new Set([...scope.querySelectorAll('.sc-term')].map((s) => +s.dataset.term)); // max one per term per scope
     const skipped = (from, stop) => { for (let p = from; p && p !== stop; p = p.parentElement) if (p.matches(SKIP) || isMono(p)) return true; return false; };
     for (const el of targets) {
@@ -134,6 +142,11 @@
     hide(true);
     if (on) { strip(panelEl()); strip(contextEl()); }
     else { queueMicrotask(() => { strip(panelEl()); strip(contextEl()); doPanel(); doContext(); }); }
+  });
+  SC.on('locale', () => {
+    hide(true);
+    rebuild();
+    queueMicrotask(() => { strip(panelEl()); strip(contextEl()); doPanel(); doContext(); });
   });
 
   // ---------- popover ----------

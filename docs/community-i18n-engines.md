@@ -1,15 +1,14 @@
 # Community additions: i18n, engine/model picker, Devin support, MCP
 
-This document describes the enhancements layered on top of upstream Floorplan,
-intended as a contribution. Everything is optional, backward compatible, and
-keeps English as the default.
+This document describes the PR #94 features adapted to current Floorplan and
+combined with the Brazilian Portuguese catalog. English remains the default.
 
 ## What changed vs upstream
 
 | Area | Upstream | This version |
 |---|---|---|
-| Language | English only | EN default + FR (optional), ~535-entry dictionary + regex templates for dynamic strings |
-| Language choice | none | Flag button in header (SVG flags, scales to N languages) + first-visit picker; persists in `~/.floorplan/settings.json` |
+| Language | English only | EN default + FR (optional), ~535-entry source dictionary and dynamic templates; PT-BR through a structured catalog |
+| Language choice | none | Header picker with EN, FR and PT-BR plus first-visit picker; persists in `~/.floorplan/settings.json` when served and in browser storage for exported maps |
 | Engines | Claude Code, Codex | + Devin CLI (`devin -p`), + Devin Cloud API (REST), + "My own agent (MCP)" mode |
 | Models | none | Per-engine model picker (local free / cloud paid), badge `· free`, persisted per engine |
 | Engine labels | hardcoded | Local/cloud badges in the picker |
@@ -90,10 +89,10 @@ reads `DEVIN_API_KEY` from env → project `.env` (searched upward) →
 
 ## i18n details
 
-- `I18N.fr` dictionary + `TPL` regex templates (`{n}`, `{agent}` interpolation).
-- `t()` exact/template lookup; `window.T(s, vars)` for `ui/*.js` helpers
-  (exposed globally because `ui/*.js` scripts run outside the main IIFE —
-  a plain `const T` was invisible to them).
+- The French source dictionary and `TPL` regex templates translate existing
+  English strings; the PT-BR catalog uses stable keys shared with `en.json`.
+- `t()` resolves catalog keys and French source strings; `window.T(s, vars)`
+  remains available to extension scripts.
 - `translateDom()` + `MutationObserver` cover text nodes, `title`,
   `placeholder`, `aria-label`, `value` for everything rendered later.
 - Inject is recomputed per request (`inject()` function, not a cached string),
