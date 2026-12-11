@@ -7,7 +7,16 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
-import { shopApp, scanAndBuild, cleanup } from './helpers.mjs';
+import { SKILL, shopApp, scanAndBuild, cleanup } from './helpers.mjs';
+
+const EN = JSON.parse(fs.readFileSync(path.join(SKILL, 'assets', 'locales', 'en.json'), 'utf8'));
+function tEn(key, vars) {
+  let v = EN;
+  for (const p of key.split('.')) v = v?.[p];
+  if (v && typeof v === 'object') v = Number(vars?.count ?? vars?.n) === 1 && 'one' in v ? v.one : v.other ?? v.one;
+  if (typeof v !== 'string') return key;
+  return vars ? v.replace(/\{(\w+)\}/g, (_, k) => (vars[k] ?? '')) : v;
+}
 
 let root, html;
 before(() => { root = shopApp(); scanAndBuild(root); html = fs.readFileSync(path.join(root, 'floorplan', 'index.html'), 'utf8'); });
@@ -54,6 +63,7 @@ function browser({ storage = 'ok', saved = {}, clipboard = 'ok', execCopy = fals
       return w;
     },
     toast: (msg) => seen.toasts.push(msg),
+    t: tEn,
     showModal: ({ title, html: body, actions = [] }) => { const pre = { pre: true, isConnected: true }; seen.modals.push({ title, html: body, actions, pre }); return { el: { querySelector: () => pre }, close() {} }; },
   };
   ctx.window = ctx;
@@ -117,7 +127,7 @@ function tourOn({ store, hash = '' }) {
   let onClick, went = 0, toasts = [];
   const SC = {
     graph: { project: { name: 'Shop' }, nodes: [], flows: [], tour: [{ ref: 'root', title: 'The shop', note: 'One' }, { ref: 'root', title: 'Again', note: 'Two' }] },
-    h: (s) => String(s), iconI: () => '', exists: () => false, info: () => ({}), parentOf: () => 'root',
+    h: (s) => String(s), t: tEn, iconI: () => '', exists: () => false, info: () => ({}), parentOf: () => 'root',
     state: { container: 'root', flow: null, layout: null },
     store, toast: (m) => toasts.push(m), go: () => { went++; }, reveal() {}, fit() {}, select() {}, startFlow() {},
     on: (e, fn) => { (listeners[e] ||= []).push(fn); },
@@ -190,7 +200,8 @@ test('askHost sends only the chosen items\' ids and names to the page around the
     window: { parent: { postMessage: (msg, origin) => posted.push([msg, origin]) } },
     Q: { exists: (id) => id in names },
     info: (id) => ({ name: names[id], path: 'secret/path/' + id }),
-    toast: (t) => toasts.push(t),
+    toast: (m) => toasts.push(m),
+    t: tEn,
   };
   vm.runInNewContext(piece('function askHost(ids) {') + "\naskHost(['f:shop-api/server.js', 'nope', 'n:api']); askHost([]);", ctx);
   const plain = (v) => JSON.parse(JSON.stringify(v));
@@ -260,7 +271,7 @@ test('every copy in the page goes through copy(), and nothing says "Copied" unle
   assert.doesNotMatch(rest, /navigator\.clipboard/, 'use copy() (SC.copy in ui/*.js), which only reports success when the text was really copied');
   assert.doesNotMatch(rest, /SC\.copy\([^;]*\);\s*SC\.toast/, 'show "Copied" only after SC.copy(...) resolves true: SC.copy(x).then((ok) => { if (ok) SC.toast(...) })');
   assert.match(rest, /copy\(a\.dataset\.copy, \{ select: a\.previousElementSibling \}\)\.then\(\(ok\) => \{ if \(ok\) a\.textContent = '✓'; \}\)/, 'the panel\'s copy button shows its tick only after a real copy');
-  assert.match(rest, /copy\('node floorplan\/serve\.mjs', \{ select: warn\.querySelector\('code'\) \}\)\.then\(\(ok\) => \{ if \(ok\) b\.textContent = 'Copied'; \}\)/);
+  assert.match(rest, /copy\('node floorplan\/serve\.mjs', \{ select: warn\.querySelector\('code'\) \}\)\.then\(\(ok\) => \{ if \(ok\) b\.textContent = t\('viewer\.copied'\); \}\)/);
 });
 
 // ---------- new windows ----------

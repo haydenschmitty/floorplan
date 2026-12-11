@@ -7,6 +7,7 @@
   const S = window.FLOORPLAN_SERVER;
   if (!SC || !S) return;
   const { h } = SC;
+  const T = (s, v) => { s = (SC.t || ((x) => x))(s); if (v) for (const k in v) s = s.replaceAll('{' + k + '}', v[k]); return s; };
   const AFTER = 120; // seconds of the map being on screen
   const PRIVACY = 'https://github.com/haydenschmitty/floorplan/blob/main/docs/privacy-and-security.md#floorplan-cloud-waitlist';
   const api = (p, body) => fetch('/api/cloud/' + p, { method: body ? 'POST' : 'GET', headers: { 'content-type': 'application/json', 'x-floorplan-token': S.token }, ...(body ? { body: JSON.stringify(body) } : {}) }).then((r) => r.json());
@@ -46,52 +47,52 @@
   const never = () => { api('dismiss', { forever: true }).catch(() => {}); close(); };
 
   function view(html, bind) {
-    card.innerHTML = `<button class="btn icon cx" data-x title="Close">${SC.iconI('x')}</button>${html}`;
+    card.innerHTML = `<button class="btn icon cx" data-x title="${h(SC.t('viewer.close'))}">${SC.iconI('x')}</button>${html}`;
     card.querySelector('[data-x]').onclick = card.dataset.done ? close : later;
     bind?.(card);
   }
 
   function pitch() {
-    view(`<div class="ce">Coming soon</div><h3>Floorplan Cloud</h3>
-      <p>One shared map for your whole team: notes everyone can see, kept in sync with GitHub and updated on every push.</p>
-      <p>Want an email when it launches?</p>
-      <div class="ca"><button class="btn primary" data-yes>Let me know</button><button class="btn soft" data-later>Not now</button><button class="cl" data-never>Don't ask again</button></div>`,
+    view(`<div class="ce">${h(SC.t('cloud.comingSoon'))}</div><h3>Floorplan Cloud</h3>
+      <p>${h(SC.t('cloud.pitchBody'))}</p>
+      <p>${h(SC.t('cloud.pitchQuestion'))}</p>
+      <div class="ca"><button class="btn primary" data-yes>${h(SC.t('cloud.letMeKnow'))}</button><button class="btn soft" data-later>${h(SC.t('cloud.notNow'))}</button><button class="cl" data-never>${h(SC.t('cloud.dontAsk'))}</button></div>`,
     (el) => { el.querySelector('[data-yes]').onclick = use; el.querySelector('[data-later]').onclick = later; el.querySelector('[data-never]').onclick = never; });
   }
 
   function use() {
-    view(`<div class="ce">Floorplan Cloud</div><h3>How would you use it?</h3>
-      <div class="co"><button data-use="solo"><b>Just me</b><span>A map of my own projects</span></button><button data-use="team"><b>With my team</b><span>One shared map we all work from</span></button></div>`,
+    view(`<div class="ce">Floorplan Cloud</div><h3>${h(SC.t('cloud.howUse'))}</h3>
+      <div class="co"><button data-use="solo"><b>${h(SC.t('cloud.justMe'))}</b><span>${h(SC.t('cloud.justMeDesc'))}</span></button><button data-use="team"><b>${h(SC.t('cloud.withTeam'))}</b><span>${h(SC.t('cloud.withTeamDesc'))}</span></button></div>`,
     (el) => el.querySelectorAll('[data-use]').forEach((b) => b.onclick = () => { answer.use = b.dataset.use; email(); }));
   }
 
   function email() {
-    view(`<div class="ce">Floorplan Cloud</div><h3>Where should we email you?</h3>
-      <input type="email" placeholder="you@example.com" autocomplete="email" spellcheck="false" maxlength="254">
+    view(`<div class="ce">Floorplan Cloud</div><h3>${h(SC.t('cloud.whereEmail'))}</h3>
+      <input type="email" placeholder="${h(SC.t('cloud.emailPlaceholder'))}" autocomplete="email" spellcheck="false" maxlength="254">
       <div class="cm"></div>
-      <div class="ca"><button class="btn primary" data-send>Notify me</button>${S.cli && S.engine !== 'codex' ? '<button class="btn soft" data-claude>Use my Claude email</button>' : ''}</div>
-      <div class="cf">Only this email and your answer (${answer.use === 'team' ? 'with my team' : 'just me'}) are sent, to a private Google Sheet kept by Floorplan's maker. It's used only to tell you when Floorplan Cloud launches. <a href="${PRIVACY}" target="_blank" rel="noopener">Details</a></div>`,
+      <div class="ca"><button class="btn primary" data-send>${h(SC.t('cloud.notifyMe'))}</button>${S.cli && S.engine !== 'codex' ? `<button class="btn soft" data-claude>${h(SC.t('cloud.useClaudeEmail'))}</button>` : ''}</div>
+      <div class="cf">${SC.t('cloud.footer', { use: h(answer.use === 'team' ? SC.t('cloud.useTeam') : SC.t('cloud.useSolo')), privacy: PRIVACY })}</div>`,
     (el) => {
       const input = el.querySelector('input'), msg = el.querySelector('.cm'), send = el.querySelector('[data-send]');
       const say = (t, err) => { msg.textContent = t || ''; msg.classList.toggle('err', !!err); };
       const mine = el.querySelector('[data-claude]');
       if (mine) mine.onclick = async () => {
-        mine.disabled = true; say('Looking up your Claude Code account…');
+        mine.disabled = true; say(SC.t('cloud.lookingUp'));
         try {
           const r = await api('claude-email', {});
-          if (r.email) { input.value = r.email; say(''); input.focus(); } else say('Claude Code isn\'t signed in with a Claude account here. Type an email instead.');
-        } catch { say('Couldn\'t ask Claude Code. Type an email instead.'); }
+          if (r.email) { input.value = r.email; say(''); input.focus(); } else say(SC.t('cloud.notSignedIn'));
+        } catch { say(SC.t('cloud.couldntAsk')); }
         mine.disabled = false;
       };
       const submit = async () => {
         const v = input.value.trim();
-        if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v)) { say('That doesn\'t look like an email address.', true); input.focus(); return; }
-        send.disabled = true; say('Sending…');
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v)) { say(SC.t('cloud.badEmail'), true); input.focus(); return; }
+        send.disabled = true; say(SC.t('cloud.sending'));
         try {
           const r = await api('join', { email: v, use: answer.use });
           if (r.ok) return done(v);
-          say(r.error === 'bad_email' ? 'That doesn\'t look like an email address.' : r.error === 'rate_limited' ? 'Too many sign-ups right now. Try again in a little while.' : 'Couldn\'t send that. Check your connection and try again.', true);
-        } catch { say('Couldn\'t send that. Check your connection and try again.', true); }
+          say(r.error === 'bad_email' ? SC.t('cloud.badEmail') : r.error === 'rate_limited' ? SC.t('cloud.rateLimited') : SC.t('cloud.sendFailed'), true);
+        } catch { say(SC.t('cloud.sendFailed'), true); }
         send.disabled = false;
       };
       send.onclick = submit;
@@ -102,7 +103,7 @@
 
   function done(v) {
     card.dataset.done = '1';
-    view(`<div class="ce">Floorplan Cloud</div><h3>You're on the list</h3><p>We'll email <b>${h(v)}</b> when Floorplan Cloud launches. Thanks!</p>`);
+    view(`<div class="ce">Floorplan Cloud</div><h3>${h(SC.t('cloud.doneTitle'))}</h3><p>${SC.t('cloud.doneBody', { email: h(v) })}</p>`);
     setTimeout(close, 8000);
   }
 

@@ -1,14 +1,14 @@
 # Is it safe to install?
 
-Plugins for Claude Code and Codex can run code on your computer, so it's worth asking. Some malicious plugins look harmless when you install them, then download and run something else later (a "stage two"). Floorplan is built so it can't do that, a test checks it on every change, and you can confirm all of it yourself.
+Plugins for Claude Code and Codex can run code on your computer, so it's worth asking. Floorplan's executable paths and network calls are listed below, checked by a test on every change, and can be inspected in the repository.
 
 ## What Floorplan never does
 
 - **No hooks.** Hooks run code automatically on events in every session, which makes them a common hiding place. Floorplan has none.
-- **No MCP servers.** Floorplan has none, so it never starts a server that downloads its newest version with `npx`.
+- **No automatic MCP registration.** An optional, local, dependency-free stdio MCP server is included, but you must register and start it yourself. It never uses `npx`.
 - **No dependencies, no install scripts.** Nothing comes from npm, at install time or ever. Its `package.json` exists only to run the tests.
 - **Never downloads anything, and never runs code from the internet.** No `eval`, no loading code at run time, no encoded payloads.
-- **Never changes your code.** It writes only its own `floorplan/` folder and, in Claude Code and only if you say yes, a marked section of `CLAUDE.local.md`. See [What's in your project](project-files.md).
+- **Never changes your source code.** It writes its own `floorplan/` folder and settings in `~/.floorplan/settings.json`; if you enter a Devin API key, it writes a project `.env` file that Git ignores. In Claude Code, it can also write a marked section of `CLAUDE.local.md` if you agree. See [What's in your project](project-files.md).
 - **No analytics or tracking.**
 
 ## Everything it does
@@ -17,23 +17,26 @@ Plugins for Claude Code and Codex can run code on your computer, so it's worth a
 
 - **The map's server** (`floorplan/serve.mjs`) listens on `127.0.0.1` only, so other machines can't reach it. It answers only to `127.0.0.1` and `localhost` at its own port, and its API needs a token that only the map page receives.
 - **One outbound request: the Floorplan Cloud waitlist,** sent only if you type your email into the card on the map and click to join. It goes to `floorplan-waitlist-690500262396.us-central1.run.app` and carries your email and "just me" or "with my team". Details in [Privacy and security](privacy-and-security.md#floorplan-cloud-waitlist).
+- **Optional Devin Cloud requests:** selecting that engine and asking a question sends the question and a bounded digest of the map (names, summaries, paths, connections and up to 200 routes) to `api.devin.ai`. The helper then polls for an answer. This uses your Devin API key and may consume plan credits. The API key stays on your machine and is sent only in the authorization header to Devin.
 - **The map page loads nothing from the internet.** Its layout engine and fonts are built into the file. It only links to documentation, which opens when you click.
 - **The page enforces that itself.** Every map carries a Content-Security-Policy: only the page's own scripts run (each is allowed by its SHA-256 hash, computed when the page is written), and images and fonts can only come from inside the file. An **exported copy** may contact nothing at all (`connect-src 'none'`); `floorplan/index.html` and the page the map's server serves may contact only that local server (`connect-src 'self'`), for asking questions, live reload, flows and Export. So even if text from a repository ever slipped past the map's escaping and became script, it couldn't send the map anywhere. The copy made for the Claude app (`--artifact`) has no policy of its own, because the Claude app runs its own code in that page and applies its own rules.
 - **Reporting a false alarm is yours to send.** If you tick the box under **Not a problem** in Health, the map opens a new GitHub issue in your browser with the text filled in, shown to you first. Nothing goes anywhere unless you submit it there.
 
-Asking questions on the map runs Claude Code or Codex, which talk to Anthropic or OpenAI the way they always do, on your account. Floorplan itself sends nothing.
+Asking questions through Claude Code, Codex or Devin CLI uses those tools and their accounts. The Devin Cloud engine sends the map digest described above directly to Devin.
 
 ### The programs it runs
 
 | Program | When | Why |
 |---|---|---|
 | `git` | scan | Read-only: which files are tracked, the current branch and commit, what changed since the last map |
-| `where` (Windows) or `which` | starting the map's server | Finding the Claude Code or Codex CLI |
-| `claude` or `codex` | when you ask a question on the map | Answering it, read-only: `claude -p` limited to reading files and Floorplan's lookup script, or `codex exec --sandbox read-only` |
+| `where` (Windows) or `which` | starting the map's server or optional MCP server | Finding the Claude Code, Codex or Devin CLI |
+| `claude`, `codex` or `devin` | when selected to answer a question on the map or through the optional MCP server | Answering it. Map questions through Claude and Codex use read-only settings; Devin CLI permissions depend on its own configuration. The MCP server uses Codex's read-only sandbox. |
 | `node` | throughout | Running Floorplan's own scripts |
 | `cmd /c start`, `open` or `xdg-open` | opening the map | Opening the map's local address in your browser |
 
 Each is started directly with its arguments, never as a command line for a shell to interpret. The one shell is Windows' `cmd /c start`, given only the map's own local address.
+
+The optional `scripts/floorplan-mcp.mjs` is not registered or pre-approved by the plugin. If you register it, its tools can run an installed CLI, save engine and model preferences, check sign-in, and open a CLI sign-in flow. It uses the selected CLI's permissions.
 
 ### What runs without asking
 
@@ -58,8 +61,8 @@ In Claude Code, while the skill is in use, it pre-approves one kind of command: 
 
 [`tests/supply-chain.test.mjs`](../tests/supply-chain.test.mjs) runs on every push and pull request, on Linux and Windows (and weekly on macOS). It fails if a change would:
 
-- add a hook, an MCP server, a dependency or an install script;
-- send a request anywhere other than the map's own server and the waitlist;
+- add a hook, an automatic MCP registration, a dependency or an install script;
+- send a request anywhere other than the map's own server, the waitlist and the optional Devin Cloud API;
 - start a program not in the table above, or start one through a shell;
 - use `eval`, load code at run time, or hide a long encoded string in the code;
 - add a script that would run without asking;

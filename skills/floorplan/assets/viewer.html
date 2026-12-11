@@ -26,6 +26,71 @@
   } };
 })();
 </script>
+<script>window.FLOORPLAN_LOCALES = /*__FLOORPLAN_LOCALES__*/null;</script>
+<script>
+/* Locale: runs before anything is drawn so <html lang> and translations are ready immediately. */
+(() => {
+  const KEY = 'floorplan-locale', root = document.documentElement;
+  const LOCALES = window.FLOORPLAN_LOCALES || {};
+  const CODES = Object.keys(LOCALES);
+  let mem = null;
+  const normalize = (v) => {
+    if (!v || typeof v !== 'string') return null;
+    if (LOCALES[v]) return v;
+    const low = v.toLowerCase();
+    const exact = CODES.find((c) => c.toLowerCase() === low);
+    if (exact) return exact;
+    const base = low.split('-')[0];
+    return CODES.find((c) => c.toLowerCase().split('-')[0] === base) || null;
+  };
+  const saved = () => { try { return normalize(localStorage.getItem(KEY)); } catch (e) { return null; } };
+  const browser = () => {
+    const list = (typeof navigator !== 'undefined' && (navigator.languages?.length ? navigator.languages : [navigator.language])) || [];
+    for (const l of list) { const hit = normalize(l); if (hit) return hit; }
+    return null;
+  };
+  const get = () => mem || saved() || normalize(window.FLOORPLAN?.meta?.language) || browser() || (LOCALES.en ? 'en' : CODES[0] || 'en');
+  const lookup = (dict, key) => {
+    let cur = dict;
+    for (const part of String(key).split('.')) { if (cur && typeof cur === 'object' && part in cur) cur = cur[part]; else return undefined; }
+    return cur;
+  };
+  const raw = (key, code) => {
+    const c = code || get();
+    const v = lookup(LOCALES[c], key);
+    if (v !== undefined) return v;
+    return c !== 'en' ? lookup(LOCALES.en, key) : undefined;
+  };
+  const t = (key, vars) => {
+    let v = raw(key);
+    if (v && typeof v === 'object' && !Array.isArray(v)) {
+      const n = Number(vars?.count ?? vars?.n);
+      v = n === 1 && 'one' in v ? v.one : v.other ?? v.one;
+    }
+    if (typeof v !== 'string') return String(key);
+    if (!vars) return v;
+    return v.replace(/\{(\w+)\}/g, (_, k) => (vars[k] !== undefined && vars[k] !== null ? String(vars[k]) : ''));
+  };
+  const apply = () => {
+    root.setAttribute('lang', get());
+    window.dispatchEvent(new Event('floorplan-locale-change'));
+  };
+  apply();
+  addEventListener('storage', (e) => { if (e.key === KEY || e.key === null) { mem = null; apply(); } });
+  window.floorplanI18n = {
+    get, raw, t, apply, normalize,
+    available: () => CODES.map((c) => ({ code: c, short: LOCALES[c]?.meta?.short || c.toUpperCase(), name: LOCALES[c]?.meta?.name || c })),
+    set: (c) => {
+      const n = normalize(c);
+      if (!n) return;
+      mem = n; try { localStorage.setItem(KEY, n); } catch (e) {}
+      apply();
+    },
+    date: (d, opts) => { try { return d.toLocaleDateString(get(), opts); } catch { return d.toLocaleDateString(undefined, opts); } },
+    num: (n) => { try { return Number(n).toLocaleString(get()); } catch { return String(n); } },
+  };
+})();
+</script>
 <title>__FLOORPLAN_TITLE__</title>
 <link rel="icon" type="image/png" href="__FLOORPLAN_FAVICON__">
 <style>/*__FONTS__*/</style>
@@ -120,6 +185,20 @@ header > * { pointer-events: auto; }
 .btn:hover { background: rgba(var(--ink), .07); color: var(--text); }
 .btn:active { transform: scale(.97); }
 .btn.icon { width: 36px; padding: 0; justify-content: center; }
+.btn.sel { padding: 0 10px; font: inherit; font-size: 13px; cursor: pointer; appearance: none; -webkit-appearance: none; background: transparent; }
+.btn.sel option { background: var(--bg, #fff); color: var(--text, #111); }
+.btn.icon { width: 36px; padding: 0; justify-content: center; font-size: 16px; }
+#setup-ov { position: fixed; inset: 0; z-index: 400; background: rgba(var(--ink, 255,255,255), .28); backdrop-filter: blur(6px); display: flex; align-items: center; justify-content: center; }
+.setup-card { width: min(330px, 88vw); background: var(--raise); border: 1px solid rgba(var(--ink), .1); border-radius: 16px; padding: 22px; color: var(--text); box-shadow: 0 24px 80px rgba(0,0,0,.45); }
+.setup-title { font-weight: 700; font-size: 16px; margin-bottom: 4px; }
+.setup-sub { margin: 0; color: var(--text-3); font-size: 12.5px; }
+.setup-card label { display: block; margin: 14px 0 6px; font-size: 10.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--text-3); }
+.setup-card select, .setup-card input { width: 100%; height: 38px; border-radius: 10px; border: 1px solid rgba(var(--ink), .16); background: var(--bg); color: var(--text); padding: 0 10px; font: inherit; box-sizing: border-box; }
+.setup-card input { margin-top: 6px; }
+.setup-card select option { background: var(--bg); color: var(--text); }
+.setup-note { font-size: 11.5px; color: var(--text-4); margin: 12px 0 0; min-height: 1em; }
+.setup-ok { margin-top: 14px; width: 100%; height: 40px; border-radius: 999px; border: 0; cursor: pointer; font-weight: 700; font-size: 14px; background: var(--accent, #4f7cff); color: #fff; }
+.setup-ok:hover { filter: brightness(1.1); }
 .btn.soft { background: rgba(var(--ink), .06); color: var(--text); }
 .btn.soft:hover { background: rgba(var(--ink), .1); }
 .btn.primary { background: var(--on); color: var(--on-text); }
@@ -566,9 +645,9 @@ html.wk svg.dim .node:not(.hl) foreignObject { opacity: .28; }
   <svg id="svg" xmlns="http://www.w3.org/2000/svg"><g id="viewport"></g></svg>
   <div id="context"></div>
   <div id="zoom" class="glass">
-    <button id="z-out" title="Zoom out (−)"><svg class="i" viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
-    <button id="z-fit" title="Fit to screen (F)"><svg class="i" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
-    <button id="z-in" title="Zoom in (+)"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+    <button id="z-out" title="Zoom out (−)" data-i18n-title="viewer.zoomOut"><svg class="i" viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+    <button id="z-fit" title="Fit to screen (F)" data-i18n-title="viewer.zoomFit"><svg class="i" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+    <button id="z-in" title="Zoom in (+)" data-i18n-title="viewer.zoomIn"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
   </div>
   <div id="flowbar" class="glass" hidden></div>
   <div id="ask">
@@ -577,69 +656,72 @@ html.wk svg.dim .node:not(.hl) foreignObject { opacity: .28; }
     <div id="ask-live" role="status" aria-live="polite"></div>
     <form id="ask-form" class="glass" autocomplete="off">
       <span id="ask-chips"></span>
-      <input id="ask-input" placeholder="Ask anything about this codebase…" spellcheck="false">
-      <span class="engine" id="ask-engine"><i></i>checking…</span>
-      <button id="ask-send" type="submit" title="Ask" disabled><svg class="i" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
+      <input id="ask-input" placeholder="Ask anything about this codebase…" data-i18n-placeholder="viewer.ask.placeholderDefault" spellcheck="false">
+      <span class="engine" id="ask-engine"><i></i><span data-i18n="viewer.ask.checking">checking…</span></span>
+      <button id="ask-send" type="submit" title="Ask" data-i18n-title="viewer.ask.ask" disabled><svg class="i" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
     </form>
   </div>
   <div id="tooltip" class="glass" hidden></div>
-  <div id="loading" class="glass">Laying out…</div>
+  <div id="loading" class="glass" data-i18n="viewer.loading">Laying out…</div>
   <div id="empty" hidden></div>
 </div>
 <header>
   <div class="hl">
     <div class="brand"><img class="mark" src="__FLOORPLAN_LOGO__" alt="Floorplan" title="Floorplan"><span id="proj-name"></span></div>
-    <button class="btn icon" id="btn-up" title="Up one level (Backspace)" aria-label="Up one level" hidden><svg class="i" viewBox="0 0 24 24"><path d="M19 12H5M11 18l-6-6 6-6"/></svg></button>
+    <button class="btn icon" id="btn-up" title="Up one level (Backspace)" aria-label="Up one level" data-i18n-title="header.upTitle" data-i18n-aria="header.upAria" hidden><svg class="i" viewBox="0 0 24 24"><path d="M19 12H5M11 18l-6-6 6-6"/></svg></button>
     <nav id="crumbs"></nav>
   </div>
   <div class="hc">
-    <button class="btn" id="search-btn" aria-label="Search files, routes, modules"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span class="st">Search files, routes, modules</span><span class="kbd">/</span></button>
+    <button class="btn" id="search-btn" aria-label="Search files, routes, modules" data-i18n-aria="header.searchLabel"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span class="st" data-i18n="header.searchLabel">Search files, routes, modules</span><span class="kbd">/</span></button>
   </div>
   <div class="hr">
     <div id="hdr-ext" class="hr-ext"></div>
-    <div class="rel"><button class="btn" id="flows-btn" aria-label="Flows"><svg class="i" viewBox="0 0 24 24"><path d="M7 5v14l11-7z"/></svg><span class="bl">Flows</span></button><div id="flowmenu" class="menu glass"></div></div>
-    <div class="rel"><button class="btn icon" id="filters-btn" title="Connection types" aria-label="Connection types"><svg class="i" viewBox="0 0 24 24"><path d="M4 6h16M7 12h10M10 18h4"/></svg></button><div id="legend" class="menu glass"></div></div>
-    <button class="btn icon" id="btn-panel" title="Toggle details (P)" aria-label="Toggle details" aria-expanded="true"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M15 4v16"/></svg></button>
+    <div class="rel"><button class="btn" id="flows-btn" aria-label="Flows" data-i18n-aria="header.flows"><svg class="i" viewBox="0 0 24 24"><path d="M7 5v14l11-7z"/></svg><span class="bl" data-i18n="header.flows">Flows</span></button><div id="flowmenu" class="menu glass"></div></div>
+    <div class="rel"><button class="btn icon" id="filters-btn" title="Connection types" aria-label="Connection types" data-i18n-title="header.filtersTitle" data-i18n-aria="header.filtersTitle"><svg class="i" viewBox="0 0 24 24"><path d="M4 6h16M7 12h10M10 18h4"/></svg></button><div id="legend" class="menu glass"></div></div>
+    <button class="btn icon" id="btn-panel" title="Toggle details (P)" aria-label="Toggle details" data-i18n-title="header.panelTitle" data-i18n-aria="header.panelAria" aria-expanded="true"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M15 4v16"/></svg></button>
   </div>
 </header>
 <aside id="panel"></aside>
-<div id="panel-resize" title="Drag to resize"></div>
+<div id="panel-resize" title="Drag to resize" data-i18n-title="header.resizeTitle"></div>
 <div id="ctxmenu" class="menu glass" hidden></div>
 <div id="modal"><div class="box glass"></div></div>
 <div id="toast" class="glass"></div>
 <div id="palette"><div class="box glass">
-  <div class="in"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="search" placeholder="Search by name, description, path or route…" autocomplete="off" spellcheck="false"></div>
+  <div class="in"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="search" placeholder="Search by name, description, path or route…" data-i18n-placeholder="viewer.palette.placeholder" autocomplete="off" spellcheck="false"></div>
   <div id="results"></div>
-  <div class="hint"><span><span class="kbd">↑↓</span> navigate</span><span><span class="kbd">↵</span> open</span><span><span class="kbd">esc</span> close</span></div>
+  <div class="hint"><span><span class="kbd">↑↓</span> <span data-i18n="viewer.palette.navigate">navigate</span></span><span><span class="kbd">↵</span> <span data-i18n="viewer.palette.open">open</span></span><span><span class="kbd">esc</span> <span data-i18n="viewer.palette.close">close</span></span></div>
 </div></div>
 <!--__ELK_SCRIPT__-->
 <script>if (/AppleWebKit/.test(navigator.userAgent) && !/Chrome|Chromium|Edg|OPR/.test(navigator.userAgent)) document.documentElement.classList.add('wk');</script>
 <script>window.FLOORPLAN = /*__FLOORPLAN_DATA__*/null;</script>
+<script>window.floorplanI18n?.apply();</script>
 <script>/*__GRAPH_QUERY__*/</script>
 <script>
 (() => {
 'use strict';
 const G = window.FLOORPLAN;
+const I18N = window.floorplanI18n || { get: () => 'en', set: () => {}, available: () => [], raw: () => undefined, t: (k) => k, date: (d, o) => d.toLocaleDateString(undefined, o), num: (n) => String(n) };
+const t = (k, v) => { const value = I18N.t(k, v); return LANG === 'fr' ? trSource(value) : value; };
 // who answers questions and takes "Fix with …" prompts: the CLI the map server runs, else the agent that built the map.
 // A map made without an agent session (meta.agent "none", e.g. in CI) and opened without the server names none.
 const AGENT_ID = window.FLOORPLAN_SERVER?.engine || window.FLOORPLAN_SERVER?.want || G?.meta.agent;
 const AGENT = AGENT_ID === 'codex'
   ? { id: 'codex', name: 'Codex', app: 'Codex', cli: 'Codex', docs: 'https://developers.openai.com/codex',
-      signIn: 'Open the Codex app (or run <code>codex login</code> in a terminal) to sign in, then ask again.' }
+      get signIn() { return t('viewer.ask.signInCodex'); } }
   : AGENT_ID === 'none'
   ? { id: 'none', name: 'AI', app: 'your AI coding agent', cli: 'the Claude Code CLI or Codex', docs: 'https://github.com/haydenschmitty/floorplan#install',
-      signIn: 'Sign in to it in a terminal, then ask again.' }
+      get signIn() { return t('viewer.ask.signInNone'); } }
   : { id: 'claude', name: 'Claude', app: 'Claude Code', cli: 'the Claude Code CLI', docs: 'https://docs.claude.com/en/docs/claude-code/overview',
-      signIn: 'Run <code>claude</code> in a terminal once to sign in, then ask again.' };
-const Cap = (t) => t[0].toUpperCase() + t.slice(1);
-if (!G) { document.body.innerHTML = '<p style="padding:2rem">No data. Run build.mjs.</p>'; return; }
+      get signIn() { return t('viewer.ask.signInClaude'); } };
+const Cap = (s) => s[0].toUpperCase() + s.slice(1);
+if (!G) { document.body.innerHTML = `<p style="padding:2rem">${t('viewer.noData')}</p>`; return; }
 // a blueprint: planned from a PRD, so its files don't exist yet (no line counts, nothing to open in an editor)
 const PLAN = !!G.meta.blueprint;
 // an exported copy (serve.mjs --export, or the Export button): read-only, for people without Claude or Codex
 const EXPORTED = G.meta.exported || null;
 // set when an exported copy is embedded in a page that takes its "Ask about this" (see askHost)
 const HOST_ASK = !!EXPORTED && window.parent !== window && new URLSearchParams(location.hash.slice(1)).get('ask') === 'host';
-if (typeof ELK === 'undefined') { document.body.innerHTML = '<p style="padding:2rem">Could not load the ELK layout engine. Rebuild the map with build.mjs.</p>'; return; }
+if (typeof ELK === 'undefined') { document.body.innerHTML = `<p style="padding:2rem">${t('viewer.noElk')}</p>`; return; }
 
 const NS = 'http://www.w3.org/2000/svg';
 const $ = (s) => document.querySelector(s);
@@ -647,9 +729,11 @@ const svg = $('#svg'), vp = $('#viewport'), panel = $('#panel');
 const elk = new ELK();
 const KINDS = ['import', 'http', 'call', 'rpc', 'event', 'queue', 'data', 'config'];
 // connection names: plain by default, developer terms when "Show technical detail" is on
-const KIND_TECH = { contains: 'Contains', import: 'Imports', http: 'HTTP', call: 'Calls', rpc: 'RPC', event: 'Events', queue: 'Queues', data: 'Data', config: 'Config' };
-const KIND_PLAIN = { contains: 'Contains', import: 'Uses', http: 'Web requests', call: 'Calls', rpc: 'Calls', event: 'Events', queue: 'Background jobs', data: 'Reads & writes data', config: 'Settings' };
-const KIND_LABEL = new Proxy({}, { get: (_, k) => (technical() ? KIND_TECH : KIND_PLAIN)[k] || k });
+const KIND_LABEL = new Proxy({}, { get: (_, k) => {
+  const key = `viewer.${technical() ? 'kindTech' : 'kindPlain'}.${String(k)}`;
+  const val = t(key);
+  return val === key ? String(k) : val;
+} });
 let technicalFlag = false;
 const technical = () => technicalFlag;
 const METHODS = { GET: 1, POST: 1, PUT: 1, PATCH: 1, DELETE: 1, CALL: 1 };
@@ -696,8 +780,8 @@ function copyByCommand(text) {
 }
 /** Shows text the browser wouldn't copy, selected so it can be copied by hand: where it already is on screen (`shown`), or in a small window. */
 function copyByHand(text, shown) {
-  if (shown && shown.isConnected) { selectText(shown); toast('This browser blocked copying. The text is selected, ready to copy.'); return; }
-  const m = showModal({ title: 'Copy it yourself', html: `<p>This browser didn’t let the map use the clipboard. The text is selected below, ready to copy.</p><pre>${h(text)}</pre>` });
+  if (shown && shown.isConnected) { selectText(shown); toast(t('viewer.copyBlockedToast')); return; }
+  const m = showModal({ title: t('viewer.copyByHandTitle'), html: `<p>${h(t('viewer.copyByHandBody'))}</p><pre>${h(text)}</pre>` });
   selectText(m.el.querySelector('pre'));
 }
 /** Copies text. Resolves true only when it really was copied; otherwise shows it to copy by hand (unless quiet) and resolves false. */
@@ -710,8 +794,8 @@ function copy(text, { select: shown = null, quiet = false } = {}) {
 }
 /** An address the browser wouldn't open in a new window, shown to copy and open by hand. */
 function showAddress(url) {
-  const m = showModal({ title: 'Open this address', html: `<p>This browser didn’t let the map open a new window. Copy the address and open it yourself:</p><pre>${h(url)}</pre>`,
-    actions: [{ label: 'Copy address', primary: true, icon: 'copy', keepOpen: true, onClick: () => { copy(url, { select: pre }).then((ok) => { if (ok) toast('Copied'); }); } }] });
+  const m = showModal({ title: t('viewer.openAddressTitle'), html: `<p>${h(t('viewer.openAddressBody'))}</p><pre>${h(url)}</pre>`,
+    actions: [{ label: t('viewer.copyAddress'), primary: true, icon: 'copy', keepOpen: true, onClick: () => { copy(url, { select: pre }).then((ok) => { if (ok) toast(t('viewer.copied')); }); } }] });
   const pre = m.el.querySelector('pre');
   selectText(pre);
 }
@@ -727,10 +811,214 @@ function openWindow(url, { quiet = false } = {}) {
   return false;
 }
 // ---------- end: when the browser says no ----------
+// LANG: saved server-side in ~/.floorplan/settings.json (via /api/settings), with localStorage as
+// fallback for exported maps. t() translates a source string; translateDom() rewrites the rendered DOM
+// so every string — including ones built inside template literals — is covered.
+const LANGS = { en: 'English', fr: 'Français', 'pt-BR': 'Português (Brasil)' };
+const SOURCE_I18N = { fr: {"Ask": "Poser une question", "Ask about this": "Poser une question là-dessus", "Ask about this connection": "Poser une question sur cette connexion", "Ask about this view": "Poser une question sur cette vue", "Ask anything about this codebase…": "Pose une question sur ce code…", "Ask a question about the plan": "Pose une question sur le plan", "Ask bar: show why asking is unavailable": "Barre de question : voir pourquoi elle est indisponible", "Asking is unavailable": "Les questions sont indisponibles", "Ask for a change, addition or removal, and the map is redrawn": "Demande un changement, un ajout ou un retrait, et la carte se redessine", "Answers come from Claude in the Claude app, using the map (not the source files)": "Les réponses viennent de Claude, en se basant sur la carte (pas sur les fichiers sources)", "Back to map": "Retour à la carte", "Behind the scenes": "Coulisses", "Build flow": "Créer le parcours", "Called from": "Appelé depuis", "Cancel": "Annuler", "Change": "Modifier", "Change undone": "Modification annulée", "Close": "Fermer", "Connection types": "Types de connexions", "Copy": "Copier", "Copy command": "Copier la commande", "Copy endpoint": "Copier l'endpoint", "Copy name": "Copier le nom", "Copy path": "Copier le chemin", "Could not load the ELK layout engine. Rebuild the map with build.mjs.": "Impossible de charger le moteur de disposition ELK. Reconstruis la carte avec build.mjs.", "Couldn't undo": "Impossible d'annuler", "Defined in": "Défini dans", "Delete flow": "Supprimer le parcours", "Depends on": "Dépend de", "Developer tools": "Outils développeur", "Drag to resize": "Glisser pour redimensionner", "Engine changed": "Moteur IA changé", "Saved, but this engine is not installed": "Enregistré, mais ce moteur n'est pas installé", "Answering engine": "Moteur de réponses", "Exit": "Quitter", "Exported copy": "Copie exportée", "Files involved": "Fichiers concernés", "Fit to screen": "Ajuster à l'écran", "Fit to screen (F)": "Ajuster à l'écran (F)", "Floorplan": "Floorplan", "Flows": "Parcours", "Guided flows": "Parcours guidés", "Go to source": "Aller à la source", "Go to target": "Aller à la cible", "Got it": "Compris", "Handled by": "Géré par", "Highlight recent work": "Surligner le travail récent", "Imported by": "Importé par", "Imported names": "Noms importés", "Install it": "L'installer", "Install the Claude Code CLI for a better experience": "Installe le CLI de l'agent pour une meilleure expérience", "Made with": "Fait avec", "Make this change": "Appliquer ce changement", "Map updated": "Carte mise à jour", "No call sites matched in the scanned code. It may be called by an external system, or through a URL built at runtime.": "Aucun appel trouvé dans le code analysé. Il est peut-être appelé par un système externe, ou via une URL construite à l'exécution.", "No data. Run build.mjs.": "Pas de données. Lance build.mjs.", "No description yet": "Pas encore de description", "No description yet.": "Pas encore de description.", "No flows in this copy.": "Pas de parcours dans cette copie.", "No matches": "Aucun résultat", "Nothing inside.": "Rien à l'intérieur.", "Nothing on the map matches that.": "Rien sur la carte ne correspond.", "On this board": "Sur ce panneau", "Open in editor": "Ouvrir dans l'éditeur", "Other": "Autre", "Outside services": "Services externes", "Plan updated": "Plan mis à jour", "Planned files": "Fichiers prévus", "Recent work": "Travail récent", "Redrawing the map": "Redessin de la carte", "Remove": "Retirer", "Search by name, description, path or route…": "Rechercher par nom, description, chemin ou route…", "Search files, routes, modules": "Rechercher fichiers, routes, modules", "Shortest chain of imports/HTTP calls from anything inside one item to anything inside another. Returns hops with ids.": "Chaîne la plus courte d'imports/appels HTTP entre deux éléments. Renvoie les étapes avec leurs ids.", "Show answer board": "Voir le panneau de réponse", "Show connections": "Voir les connexions", "Show details": "Voir les détails", "Show on map": "Voir sur la carte", "Show technical detail": "Voir le détail technique", "Something went wrong.": "Une erreur est survenue.", "Start here": "Commencer ici", "Systems": "Systèmes", "The CLI ended without an answer.": "Le CLI s'est terminé sans réponse.", "Toggle details": "Afficher/masquer les détails", "Toggle details (P)": "Afficher/masquer les détails (P)", "Tracing a dependency path": "Suivi d'un chemin de dépendance", "Up one level": "Monter d'un niveau", "Up one level (Backspace)": "Monter d'un niveau (Retour arrière)", "Used by": "Utilisé par", "Walkthrough": "Visite guidée", "What changed": "Ce qui a changé", "What should change here?": "Que faut-il changer ici ?", "Zoom in (+)": "Zoomer (+)", "Zoom out (−)": "Dézoomer (−)", "Apps people use": "Applications que les gens utilisent", "Added": "Ajouté", "claude": "claude", "click": "clic", "close": "fermer", "details": "détails", "endpoints": "endpoints", "esc": "échap", "for a better experience: it can read your source code, not just this map.": "pour une meilleure expérience : il peut lire ton code source, pas seulement cette carte.", "go there": "y aller", "inspector": "inspecteur", "installed to work.": "installé pour fonctionner.", "lines": "lignes", "more": "de plus", "navigate": "naviguer", "open": "ouvrir", "right-click": "clic droit", "screens": "écrans", "uses": "utilise", "yours": "à toi", "About the Claude Code CLI": "À propos du moteur de réponses", "Claude access was declined for this map. Reload the page to be asked again.": "L'accès à Claude a été refusé pour cette carte. Recharge la page pour redemander.", "Laying out…": "Mise en page…", "Loading": "Chargement", "Export": "Exporter", "Health": "Santé", "Screens": "Écrans", "Undo": "Annuler", "Question": "Question", "Answer": "Réponse", "Search": "Rechercher", "Working on the updated plan": "Travail sur le plan mis à jour", "Reading the map overview": "Lecture de la vue d'ensemble", "Searching the map": "Recherche dans la carte", "Querying the map": "Interrogation de la carte", "Searching code": "Recherche dans le code", "Listing files": "Liste des fichiers", "Reading a file": "Lecture d'un fichier", "Running a command": "Exécution d'une commande", "Reading the rest of a long file": "Lecture de la suite d'un long fichier", "e.g. How does an order end up charged through Stripe?": "ex. Comment une commande finit-elle facturée via Stripe ?", "Request a new flow": "Demander un nouveau parcours", "Fix with Claude": "Corriger avec Claude", "Fix with Codex": "Corriger avec Codex", "Build this with Claude": "Construire avec Claude", "Build this with Codex": "Construire ça avec Codex", "Resolve on the map": "Résoudre sur la carte", "Notify me": "Me prévenir", "Updated plan": "Plan mis à jour", "Assumptions": "Hypothèses", "Open questions": "Questions ouvertes", "Warnings": "Avertissements", "Design review": "Revue de conception", "Edit this file": "Modifier ce fichier", "Stop": "Arrêter", "Sending": "Envoi", "Ask a question": "Poser une question", "Type your question": "Écris ta question", "copy": "copier", "copied": "copié", "Copied": "Copié", "Copied!": "Copié !", "Loading…": "Chargement…", "saved": "enregistré", "new": "nouveau", "changed": "modifié", "New": "Nouveau", "Changed": "Modifié", "unassigned": "non assigné", "Unassigned": "Non assigné", "files": "fichiers", "file": "fichier", "route": "route", "routes": "routes", "session": "session", "Overview": "Vue d'ensemble", "Tour": "Visite", "Notes": "Notes", "Contains": "Contient", "Uses": "Utilise", "Web requests": "Requêtes web", "Calls": "Appels", "Events": "Événements", "Background jobs": "Tâches de fond", "Reads & writes data": "Lit et écrit des données", "Settings": "Réglages", "Imports": "Imports", "HTTP": "HTTP", "RPC": "RPC", "Queues": "Files d'attente", "Data": "Données", "Config": "Config", "Filters": "Filtres", "Show": "Afficher", "Hide": "Masquer", "Close tour": "Fermer la visite", "Next": "Suivant", "Previous": "Précédent", "Done": "Terminé", "Skip": "Passer", "Rename": "Renommer", "Delete": "Supprimer", "Yes": "Oui", "No": "Non", "OK": "OK", "Retry": "Réessayer", "Error": "Erreur", "Warning": "Avertissement", "Important": "Important", "All": "Tout", "None": "Aucun", "This card": "Cette carte", "this part": "cette partie", "In this copy": "Dans cette copie", "external services": "services externes", "external": "externe", "database": "base de données", "api": "api", "ui": "interface", "service": "service", "worker": "worker", "library": "bibliothèque", "feature": "fonctionnalité", "data": "données", "config": "config", "test": "test", "script": "script", "infra": "infra", "misc": "divers", "About the Claude CLI": "À propos du CLI Claude", "About the Codex CLI": "À propos du CLI Codex", "Codex access was declined for this map. Reload the page to be asked again.": "L'accès à Codex a été refusé pour cette carte. Recharge la page pour redemander.", "Answers come from Codex in the Codex app, using the map (not the source files)": "Les réponses viennent de Codex, en se basant sur la carte (pas sur les fichiers sources)", "Fix with Devin": "Corriger avec Devin", "Build this with Devin": "Construire ça avec Devin", "About the Devin CLI": "À propos du CLI Devin", "Devin access was declined for this map. Reload the page to be asked again.": "L'accès à Devin a été refusé pour cette carte. Recharge la page pour redemander.", "Answers come from Devin in the Devin app, using the map (not the source files)": "Les réponses viennent de Devin, en se basant sur la carte (pas sur les fichiers sources)", "Run <code>devin auth login</code> in a terminal once to sign in, then ask again.": "Lance <code>devin auth login</code> dans un terminal une fois pour te connecter, puis redemande.", "Run <code>claude</code> in a terminal once to sign in, then ask again.": "Lance <code>claude</code> dans un terminal une fois pour te connecter, puis redemande.", "Open the Codex app (or run <code>codex login</code> in a terminal) to sign in, then ask again.": "Ouvre l'app Codex (ou lance <code>codex login</code> dans un terminal) pour te connecter, puis redemande.", "More": "Plus", "Open": "Ouvrir", "Files": "Fichiers", "Recent work inside": "Travail récent à l'intérieur", "Not a problem": "Pas un problème", "Request a new flow…": "Demander un nouveau parcours…", "What was just worked on, on one board": "Ce qui vient d'être fait, sur un panneau", "A one-minute tour of this codebase": "Une visite d'une minute de ce code", "Export a copy of this map to share": "Exporter une copie de cette carte à partager", "Close (Esc)": "Fermer (Échap)", "Welcome to Floorplan": "Bienvenue dans Floorplan", "Pick your language and answering engine.": "Choisis ta langue et ton moteur de réponses.", "Language": "Langue", "You can change these later via the gear button.": "Tu pourras les modifier plus tard via le bouton engrenage.", "Let’s go": "C’est parti", "Language & engine": "Langue et moteur", "First visit? Pick your language and answering engine.": "Première visite ? Choisis ta langue et ton moteur de réponses.", "API key": "Clé API", "API keys": "Clés API", "credentials": "identifiants", "API": "API", "APIs": "API", "API client": "Client API", "App Router": "App Router", "Auto, following your device": "Auto, suit ton appareil", "Backend": "Backend", "Background job": "Tâche de fond", "Behind these screens": "Derrière ces écrans", "Blueprint": "Blueprint", "Build it": "Le construire", "CDN": "CDN", "CDNs": "CDN", "Cache": "Cache", "Claude Code": "Claude Code", "Cloud Run": "Cloud Run", "Coming soon": "Bientôt", "Component": "Composant", "Copy prompt": "Copier la demande", "Copy this request and paste it into": "Copie cette requête et colle-la dans", "Database": "Base de données", "Deploy": "Déployer", "Health check": "Bilan santé", "Details": "Détails", "Docker": "Docker", "container": "conteneur", "containers": "conteneurs", "Don't ask again": "Ne plus demander", "Download": "Télécharger", "Endpoint": "Endpoint", "One specific request the app can receive, like": "Une requête précise que l’app peut recevoir, comme", "Enter": "Entrée", "Environment variable": "Variable d’environnement", "Escape": "Échap", "Export a copy": "Exporter une copie", "Failed to fetch": "Échec de la récupération", "Find a screen…": "Trouver un écran…", "Fix these first": "À corriger en premier", "Flask": "Flask", "A Python toolkit for building web servers.": "Une boîte à outils Python pour créer des serveurs web.", "Floorplan Cloud": "Floorplan Cloud", "Good to tidy up": "Bon à ranger", "HTTP method": "Méthode HTTP", "HTTP methods": "Méthodes HTTP", "How would you use it?": "Comment l'utiliserais-tu ?", "Just me": "Juste moi", "Let me know": "Me tenir au courant", "MCP": "MCP", "MCP server": "Serveur MCP", "Model Context Protocol": "Model Context Protocol", "Mark as not a problem": "Marquer comme pas un problème", "Marked as not a problem": "Marqué comme pas un problème", "Marked as not a problem. Thanks for the report.": "Marqué comme pas un problème. Merci pour le signalement.", "Middleware": "Middleware", "Migration": "Migration", "Model": "Modèle", "Next.js": "Next.js", "NextJS": "Next.js", "Not a problem?": "Pas un problème ?", "Not now": "Pas maintenant", "Nothing urgent": "Rien d'urgent", "No problems found": "Aucun problème trouvé", "OAuth": "OAuth", "The standard behind": "Le standard derrière", "ORM": "ORM", "ORM model": "Modèle ORM", "ORM models": "Modèles ORM", "data model": "modèle de données", "One real path": "Un vrai parcours", "One shared map we all work from": "Une carte partagée sur laquelle on travaille tous", "Permissions": "Permissions", "Planned, not built yet: every card is a part the system would need.": "Planifié, pas encore construit : chaque carte est une partie dont le système aurait besoin.", "Postgres": "Postgres", "PostgreSQL": "PostgreSQL", "RDS": "RDS", "Cloud SQL": "Cloud SQL", "Pub/Sub": "Pub/Sub", "PubSub": "Pub/Sub", "Query": "Requête", "A question the app asks the database, like": "Une question que l’app pose à la base, comme", "Queue": "File d’attente", "React": "React", "Record": "Enregistrement", "Repository": "Dépôt", "Request": "Requête", "Resolve": "Résoudre", "Fix": "Corriger", "Review": "Revue", "Route": "Route", "SDK": "SDK", "SDKs": "SDK", "SQLAlchemy": "SQLAlchemy", "Scheduled job": "Tâche planifiée", "Screen": "Écran", "Everything behind": "Tout ce qui se cache derrière", "Script": "Script", "Secret": "Secret", "See everything behind this screen": "Voir tout ce qui est derrière cet écran", "Sending…": "Envoi…", "Server": "Serveur", "Session": "Session", "Show again": "Réafficher", "Shown on these screens": "Affiché sur ces écrans", "Start from a screen": "Partir d'un écran", "Start here tour": "Visite « Commencer ici »", "Storage bucket": "Bucket de stockage", "Tests": "Tests", "The codebase": "Le code", "There is not enough on this map for a tour yet.": "Il n'y a pas encore assez de choses sur cette carte pour une visite.", "These are automatic hints from when this copy was exported.": "Ce sont des indices automatiques datant de l'export de cette copie.", "This codebase": "Ce code", "This is a screen": "Ceci est un écran", "Token": "Jeton", "Type your answer, then press Enter": "Tape ta réponse, puis appuie sur Entrée", "Use my Claude email": "Utiliser mon email Claude", "Vitest": "Vitest", "Want an email when it launches?": "Tu veux un email au lancement ?", "We'll email": "On t’enverra un email à", "Webhook": "Webhook", "What people use": "Ce que les gens utilisent", "Where should we email you?": "À quelle adresse t'écrire ?", "Where the data lives": "Où vivent les données", "Who may use it": "Qui peut l'utiliser", "Why not? (optional) e.g. that value is a bcrypt hash, not the password": "Pourquoi ? (facultatif) ex. cette valeur est un hash bcrypt, pas le mot de passe", "With my team": "Avec mon équipe", "Worth fixing soon": "À corriger bientôt", "You asked:": "Tu as demandé :", "You're on the list": "Tu es sur la liste", "The decisions the plan still leaves open.": "Les décisions que le plan laisse encore ouvertes.", "The notes shown on file cards.": "Les notes affichées sur les fiches des fichiers.", "What was just changed, and why.": "Ce qui vient d'être changé, et pourquoi.", "Quick automatic check of the plan": "Vérification automatique rapide du plan", "Flows and the tour": "Parcours et visite", "Notes pinned to files": "Notes épinglées aux fichiers", "Show on the map": "Voir sur la carte", "Board": "Panneau", "Updated just now": "Mis à jour à l’instant", "Use my email": "Utiliser mon email", "Codebase": "Base de code", "Entrypoints": "Points d’entrée", "Click a card to inspect it · double-click to open it": "Clique sur une carte pour l’inspecter · double-clique pour l’ouvrir", "Language and engine settings": "Réglages de langue et de moteur", "other companies your app relies on": "les services externes dont ton app dépend", "Quick automatic check of secrets, open endpoints and leftover files": "Vérification automatique des secrets, endpoints ouverts et fichiers oubliés", "search": "recherche", "up": "remonter", "fit": "ajuster", "everything behind this screen": "tout ce qui se cache derrière cet écran", "1 of 3": "1 sur 3", "of": "sur", "Devin API key": "Clé API Devin", "Get a key at app.devin.ai → Settings → API Keys. It is stored in this project’s .env, never sent anywhere else.": "Récupère une clé sur app.devin.ai → Settings → API Keys. Elle est stockée dans le .env du projet, jamais envoyée ailleurs.", "Devin Cloud API": "Devin Cloud (API)", "free": "gratuit", "Local": "local", "Cloud": "cloud", "A map of the main parts of this app and how they talk to each other.": "Une carte des grandes parties de cette app et de la façon dont elles communiquent.", "Press Play to follow it through the code, one step at a time.": "Appuie sur Play pour le suivre dans le code, étape par étape.", "It also relies on {list}. They sit at the edge of the map; the lines show which parts talk to them.": "Elle repose aussi sur {list}. Ils sont au bord de la carte ; les lignes montrent quelles parties leur parlent.", "It has {n} screens.": "Elle contient {n} écrans.", "{n} outside services": "{n} services externes", "Replay this tour any time from <b>Start here</b> at the top.": "Rejoue cette visite quand tu veux depuis <b>Commencer ici</b> en haut.", " <b>Screens</b> shows everything behind any page.": " <b>Écrans</b> montre tout ce qui est derrière n'importe quelle page.", "Play it": "Lire", "Auto (follows your device)": "Auto (suit ton appareil)", "Light": "Clair", "Dark": "Sombre", "Auto": "Auto", "Theme is now {w}.": "Thème : {w}.", "Couldn't reach the map server, so this wasn't saved.": "Impossible de joindre le serveur de la carte, rien n'a été enregistré.", "Couldn't reach the map server.": "Impossible de joindre le serveur de la carte.", "important": "important", "worth fixing": "à corriger", "minor": "mineur", "design review": "revue de conception", "health check": "bilan santé", "Fix with {agent}": "Corriger avec {agent}", "Resolve with {agent}": "Résoudre avec {agent}", "This one isn't on the map. Use “{fix}” instead.": "Celui-ci n'est pas sur la carte. Utilise « {fix} » à la place.", "Edit the request if you like, then press Enter": "Modifie la demande si tu veux, puis appuie sur Entrée", "Copy this request and paste it into {app}, opened in your project folder. It explains what to change and asks before anything risky.": "Copie cette demande et colle-la dans {app}, ouvert dans le dossier de ton projet. Elle explique quoi changer et demande avant tout ce qui est risqué.", "Copy this request and paste it into {app}, opened in your project folder.": "Copie cette demande et colle-la dans {app}, ouvert dans le dossier de ton projet.", "Copied. Paste it into {app}.": "Copié. Colle-la dans {app}.", "Mark “{title}” as a false alarm and it moves to the bottom of the {check}, out of the count. It comes back if this check finds something new there.": "Marque « {title} » comme fausse alerte et elle passe en bas du {check}, hors du compte. Elle revient si ce contrôle trouve quelque chose de nouveau à cet endroit.", "Also tell the Floorplan developer, so the check gets better. This opens a GitHub issue you can read and edit before sending. It includes only what's shown below, never your code or any values.": "Préviens aussi le développeur de Floorplan pour améliorer le contrôle. Ça ouvre un ticket GitHub que tu peux lire et modifier avant envoi. Il ne contient que ce qui est montré ci-dessous, jamais ton code ni tes valeurs.", "Marked as not a problem.": "Marqué comme pas un problème.", "nothing urgent": "rien d'urgent", "We checked the plan for parts anyone on the internet could use, decisions the PRD leaves open, and pieces nothing connects to. Settling these now is cheaper than after it's built.": "On a vérifié le plan : les parties que n'importe qui sur internet pourrait utiliser, les décisions que le PRD laisse ouvertes et les morceaux auxquels rien ne se connecte. Les trancher maintenant coûte moins cher qu'une fois construit.", "We looked for keys left in the code or sent to the browser, data and parts of your app anyone on the internet can reach (Supabase tables, Firebase rules, Stripe webhooks, endpoints), leftover files and files too big to edit safely. It's a quick check, not a security audit.": "On a cherché les clés laissées dans le code ou envoyées au navigateur, les données et parties de ton app accessibles à n'importe qui sur internet (tables Supabase, règles Firebase, webhooks Stripe, endpoints), les fichiers oubliés et les fichiers trop gros pour être modifiés sans risque. C'est un contrôle rapide, pas un audit de sécurité.", "Nothing left to look at: you marked {n} {items} as not a problem.": "Plus rien à voir : tu as marqué {n} {items} comme pas un problème.", "item": "élément", "items": "éléments", "Nothing stood out.": "Rien n'a retenu l'attention.", "This is a quick automatic check, not a full {kind} review.": "C'est un contrôle automatique rapide, pas une revue {kind} complète.", "design": "conception", "security": "sécurité", "Back": "Retour", "These are automatic hints.": "Ce sont des indices automatiques.", "If one is wrong, “Not a problem” sets it aside.": "Si l'un est faux, « Pas un problème » le met de côté.", "“Resolve on the map” puts a request in the Ask bar's Change mode: finish or edit it, press Enter, and {agent} updates the plan and redraws the map. Undo puts it back.": "« Résoudre sur la carte » met une demande dans le mode Modifier de la barre de question : complète-la ou modifie-la, appuie sur Entrée, et {agent} met à jour le plan et redessine la carte. Annuler la remet.", "“{fix}” gives you a request to paste into {app}; {tail}": "« {fix} » te donne une demande à coller dans {app} ; {tail}", "it explains the choice and updates the plan once you decide": "elle explique le choix et met à jour le plan une fois décidé", "it checks the code before changing anything": "elle vérifie le code avant de changer quoi que ce soit", "You asked: {request}": "Tu as demandé : {request}", "Everything behind {url}": "Tout ce qui est derrière {url}", "No screen matches “{q}”.": "Aucun écran ne correspond à « {q} ».", "Find a screen.": "Trouver un écran.", "Pick a screen of the app to see everything behind it": "Choisis un écran de l'app pour voir tout ce qui est derrière", "Pick a page of the app to see the parts on it, the requests it makes and the server code behind them.": "Choisis une page de l'app pour voir les parties qui la composent, les requêtes qu'elle fait et le code serveur derrière.", "anyone": "tout le monde", "signed-in users": "les utilisateurs connectés", "only the team that runs the service": "seulement l'équipe qui gère le service", "the service that sends it, which must prove it": "le service qui l'envoie, et doit le prouver", "only our own services": "seulement nos propres services", "who may use it isn't decided yet: ask me": "qui peut l'utiliser n'est pas encore décidé : demande-moi", "for": "pour", "because": "parce que", "Planned{from}, not built yet. Every dashed card is a part the system would need.{pick}": "Planifié{from}, pas encore construit. Chaque carte en pointillés est une partie dont le système aurait besoin.{pick}", " from <b>{source}</b>": " depuis <b>{source}</b>", " Pick one and choose <b>{build}</b> to start on it.": " Choisis-en une et clique <b>{build}</b> pour commencer.", "Build this with {agent}": "Construire ça avec {agent}", "Not decided yet.": "Pas encore décidé.", " The design review lists it.": " La revue de conception le liste.", " Open on purpose: {why}": " Ouvert volontairement : {why}", "A ready request for {app} to build {what} the way the plan describes.": "Une demande toute prête pour {app} afin de construire {what} comme le plan le décrit.", "this file": "ce fichier", "One shared map for your whole team: notes everyone can see, kept in sync with GitHub and updated on every push.": "Une carte partagée pour toute ton équipe : des notes visibles par tous, synchronisées avec GitHub et mises à jour à chaque push.", "A map of my own projects": "Une carte de mes propres projets", "Only this email and your answer ({use}) are sent, to a private Google Sheet kept by Floorplan's maker. It's used only to tell you when Floorplan Cloud launches.": "Seuls cet email et ta réponse ({use}) sont envoyés, vers un Google Sheet privé gardé par le créateur de Floorplan. Il sert uniquement à te prévenir du lancement de Floorplan Cloud.", "with my team": "avec mon équipe", "just me": "juste moi", "Looking up your Claude Code account…": "Recherche de ton compte Claude Code…", "Claude Code isn't signed in with a Claude account here. Type an email instead.": "Claude Code n'est pas connecté avec un compte Claude ici. Tape un email à la place.", "Couldn't ask Claude Code. Type an email instead.": "Impossible de demander à Claude Code. Tape un email à la place.", "That doesn't look like an email address.": "Ça ne ressemble pas à une adresse email.", "Too many sign-ups right now. Try again in a little while.": "Trop d'inscriptions en ce moment. Réessaie dans un petit moment.", "Couldn't send that. Check your connection and try again.": "Impossible de l'envoyer. Vérifie ta connexion et réessaie.", "We'll email {v} when Floorplan Cloud launches. Thanks!": "On écrira à {v} au lancement de Floorplan Cloud. Merci !", "The guided walkthroughs, including ones you requested.": "Les visites guidées, y compris celles que tu as demandées.", "Lists the endpoints anyone can use and where secrets sit in the code (never their values). Only include it for people you trust.": "Liste les endpoints utilisables par n'importe qui et où sont les secrets dans le code (jamais leurs valeurs). Ne l'inclus que pour des gens de confiance.", "The map's server has restarted since this page opened. Reload the page and try again.": "Le serveur de la carte a redémarré depuis l'ouverture de cette page. Recharge la page et réessaie.", "The map's server couldn't export it.": "Le serveur de la carte n'a pas pu l'exporter.", "Downloaded {name}": "{name} téléchargé", "Couldn't reach the map's server. Ask {agent} to open the floorplan again, then try again.": "Impossible de joindre le serveur de la carte. Demande à {agent} de rouvrir le floorplan, puis réessaie.", "Exporting needs the map's server. Ask {agent} to “export the floorplan”, or run this in the project folder:": "L'export a besoin du serveur de la carte. Demande à {agent} « exporte le floorplan », ou lance ceci dans le dossier du projet :", "One HTML file with the whole map, to send to anyone. It opens in any browser with nothing to install, and has no Ask bar.": "Un seul fichier HTML avec toute la carte, à envoyer à n'importe qui. Il s'ouvre dans n'importe quel navigateur sans rien installer, et n'a pas de barre de question.", "It shows how {name} is put together: every part, file and endpoint, and the names of the functions inside, but not the code itself.": "Ça montre comment {name} est assemblé : chaque partie, fichier et endpoint, et les noms des fonctions à l'intérieur, mais pas le code lui-même.", "Sign in with…": "Se connecter avec…", "and": "et", "Back (←)": "Retour (◄)", "Theme: {cur}. Press for {next}.": "Thème : {cur}. Appuie pour {next}.", "Not decided yet.{listed}": "Pas encore décidé.{listed}", "Fix it": "Réparer", "Sign in to Devin": "Connexion à Devin", "Sign in to Claude Code": "Connexion à Claude Code", "Sign in to Codex": "Connexion à Codex", "Add a Devin API key": "Ajouter une clé API Devin", "I did it — check": "J’ai fait — vérifier", "Checking…": "Vérification…", "Signed in — retry your question": "Connecté — repose ta question", "Still not signed in — follow the steps then check again.": "Toujours pas connecté — suis les étapes puis revérifie.", "Could not reach the map server": "Impossible de joindre le serveur de la carte", "1. Open a terminal and run: <code>devin auth logout</code> then <code>devin auth login --force-manual-token-flow</code>": "1. Ouvre un terminal et lance : <code>devin auth logout</code> puis <code>devin auth login --force-manual-token-flow</code>", "2. Get your personal API key at <a href=\"https://app.devin.ai/settings/api-keys\" target=\"_blank\" rel=\"noopener\">app.devin.ai → Settings → API Keys</a> and paste it when asked": "2. Récupère ta clé API perso sur <a href=\"https://app.devin.ai/settings/api-keys\" target=\"_blank\" rel=\"noopener\">app.devin.ai → Settings → API Keys</a> et colle-la quand demandé", "3. Come back here and press <b>I did it — check</b>": "3. Reviens ici et appuie sur <b>J’ai fait — vérifier</b>", "1. In a terminal, run <code>claude auth login</code> and follow the link": "1. Dans un terminal, lance <code>claude auth login</code> et suis le lien", "2. Come back and press <b>I did it — check</b>": "2. Reviens et appuie sur <b>J’ai fait — vérifier</b>", "1. In a terminal, run <code>codex login</code>": "1. Dans un terminal, lance <code>codex login</code>", "1. Open <a href=\"https://app.devin.ai/settings/api-keys\" target=\"_blank\" rel=\"noopener\">app.devin.ai → Settings → API Keys</a>": "1. Ouvre <a href=\"https://app.devin.ai/settings/api-keys\" target=\"_blank\" rel=\"noopener\">app.devin.ai → Settings → API Keys</a>", "2. Put <code>DEVIN_API_KEY=your_key</code> in this project’s <code>.env</code> (or paste it in ⚙ → Devin Cloud API)": "2. Mets <code>DEVIN_API_KEY=ta_clé</code> dans le <code>.env</code> de ce projet (ou colle-la dans ⚙ → Devin Cloud API)", "3. Press <b>I did it — check</b>": "3. Appuie sur <b>J’ai fait — vérifier</b>", "1. Open a terminal and run, one at a time:<br><code>{EXE} auth logout</code><br><code>{EXE} auth login --force-manual-token-flow</code>": "1. Ouvre un terminal et lance, l’une après l’autre :<br><code>{EXE} auth logout</code><br><code>{EXE} auth login --force-manual-token-flow</code>", "2. When it asks for a token, paste your personal API key from <a href=\"https://app.devin.ai/settings/api-keys\" target=\"_blank\" rel=\"noopener\">app.devin.ai → Settings → API Keys</a>": "2. Quand il demande un token, colle ta clé API perso depuis <a href=\"https://app.devin.ai/settings/api-keys\" target=\"_blank\" rel=\"noopener\">app.devin.ai → Settings → API Keys</a>", "1. In a terminal, run <code>{EXE} auth login</code> and follow the link": "1. Dans un terminal, lance <code>{EXE} auth login</code> et suis le lien", "1. In a terminal, run <code>{EXE} login</code>": "1. Dans un terminal, lance <code>{EXE} login</code>", "Start sign-in": "Lancer la connexion", "Signing you in — check your browser…": "Connexion en cours — regarde ton navigateur…", "If a sign-in page opened, finish it, then press the button below.": "Si une page de connexion s’est ouverte, termine-la, puis appuie sur le bouton ci-dessous.", "1. Press <b>Start sign-in</b> below — I log you out and open the Devin sign-in in your browser": "1. Appuie sur <b>Lancer la connexion</b> ci-dessous — je te déconnecte et j’ouvre la connexion Devin dans ton navigateur", "2. Sign in (or paste your personal API key if it asks for one — get it at <a href=\"https://app.devin.ai/settings/api-keys\" target=\"_blank\" rel=\"noopener\">app.devin.ai → Settings → API Keys</a>)": "2. Connecte-toi (ou colle ta clé API perso s’il en demande une — sur <a href=\"https://app.devin.ai/settings/api-keys\" target=\"_blank\" rel=\"noopener\">app.devin.ai → Settings → API Keys</a>)", "Open API keys page": "Ouvrir la page des clés API", "Could not start the sign-in — run the commands manually.": "Impossible de lancer la connexion — fais les commandes à la main.", "Use my agent via MCP instead": "Utiliser mon agent via MCP à la place", "No luck signing in?": "La connexion ne marche pas ?", "MCP mode on — your agent answers via floorplan_ask": "Mode MCP activé — ton agent répond via floorplan_ask", "via MCP": "via MCP", "Use your own agent: it calls the floorplan_ask MCP tool": "Utilise ton agent : il appelle l’outil MCP floorplan_ask", "Ask through your agent — the floorplan MCP server exposes floorplan_ask, floorplan_engines, floorplan_set_engine": "Questionne via ton agent — le serveur MCP floorplan expose floorplan_ask, floorplan_engines, floorplan_set_engine", "MCP mode: the Ask bar is handled by <b>your own agent</b> — it calls <code>floorplan_ask</code> on the floorplan MCP server. Re-enable a built-in engine via ⚙.": "Mode MCP : la barre de question passe par <b>ton propre agent</b> — il appelle <code>floorplan_ask</code> sur le serveur MCP floorplan. Réactive un moteur intégré via ⚙.", "My own agent (MCP)": "Mon propre agent (MCP)", "Sign-in can fail on some accounts. You can keep using the map through <b>your own agent</b>: it calls <code>floorplan_ask</code> on the floorplan MCP server and reads the map for you.": "La connexion peut échouer sur certains comptes. Tu peux continuer à utiliser la carte via <b>ton propre agent</b> : il appelle <code>floorplan_ask</code> sur le serveur MCP floorplan et lit la carte pour toi.", "None of your endpoints check who is calling": "Aucun de tes endpoints ne vérifie qui appelle"} };
+let LANG = I18N.get() !== 'en' ? I18N.get() : (window.FLOORPLAN_SERVER?.lang || store.get('lang') || 'en');
+const trSource = (s) => (LANG !== 'fr' || !s ? s : (SOURCE_I18N.fr?.[s] ?? SOURCE_I18N.fr?.[s.replace(/’/g, "'")] ?? SOURCE_I18N.fr?.[s.replace(/'/g, '’')] ?? tr_tpl(s) ?? s));
+// ui/*.js helpers call T(text, {vars}) — same lookup plus {var} interpolation
+window.T = (s, vars) => { let r = t(s); for (const [k, v] of Object.entries(vars || {})) r = r.split('{' + k + '}').join(v); return r; };
+const TRANSLATE_ATTRS = ['title', 'placeholder', 'aria-label', 'value'];
+// strings with numbers or names inside them get regex templates instead of exact matches
+const T_TH = { Light: 'Clair', Dark: 'Sombre', Auto: 'Auto' };
+const TPL = [
+  [/^Affects (\d+) places? in here$/, (m) => `Concerne ${m[1]} endroit${m[1] === '1' ? '' : 's'} ici`],
+  [/^Health check: (\d+) things? needs? attention$/, (m) => `Bilan santé : ${m[1]} point${m[1] === '1' ? '' : 's'} à vérifier`],
+  [/^Theme: (\w+) \(follows your device\)\. Press for (\w+)\.$/, (m) => `Thème : ${T_TH[m[1]] || m[1]} (suit ton appareil). Appuie pour ${T_TH[m[2]] || m[2]}.`],
+  [/^Fix with (.+)$/, (m) => `Corriger avec ${m[1]}`],
+  [/^Ask anything about (.+)…$/, (m) => `Pose une question sur ${m[1]}…`],
+  [/^Answers come from the (.+?) CLI on this computer, which can read the source$/, (m) => `Les réponses viennent du CLI ${m[1]} sur cet ordinateur, qui peut lire les sources`],
+  [/^Answers come from (.+?), using the map \(not the source files\)$/, (m) => `Les réponses viennent de ${m[1]}, en se basant sur la carte (pas sur les fichiers sources)`],
+  [/^Requires the (.+?) CLI installed to work\.$/, (m) => `Nécessite le CLI ${m[1]} installé pour fonctionner.`],
+  [/^Install the (.+?) CLI for a better experience$/, (m) => `Installe le CLI ${m[1]} pour une meilleure expérience`],
+  [/^Walkthrough \((\d+)\)$/, (m) => `Étapes (${m[1]})`],
+  [/^Updated (\d+) minutes ago$/, (m) => `Mis à jour il y a ${m[1]} min`],
+  [/^Updated (\d+) hours ago$/, (m) => `Mis à jour il y a ${m[1]} h`],
+  [/^Updated (\d+) days ago$/, (m) => `Mis à jour il y a ${m[1]} j`],
+  [/^Updated just now$/, () => 'Mis à jour à l’instant'],
+  [/^Show (\d+) cards$/, (m) => `Voir les ${m[1]} cartes`],
+  [/^Show (\d+) changes?$/, (m) => `Voir ${m[1]} modification${m[1] === '1' ? '' : 's'}`],
+  [/^Show (\d+) things$/, (m) => `Voir ${m[1]} éléments`],
+  [/^(\d+) things? needs? attention$/, (m) => `${m[1]} point${m[1] === '1' ? '' : 's'} à vérifier`],
+  [/^(\d+) of (\d+)$/, (m) => `${m[1]} sur ${m[2]}`],
+  [/^(\d+) files?$/, (m) => `${m[1]} fichier${m[1] === '1' ? '' : 's'}`],
+  [/^(\d+) lines?$/, (m) => `${m[1]} ligne${m[1] === '1' ? '' : 's'}`],
+  [/^(\d+) endpoints?$/, (m) => `${m[1]} endpoint${m[1] === '1' ? '' : 's'}`],
+  [/^(\d+) cards?$/, (m) => `${m[1]} carte${m[1] === '1' ? '' : 's'}`],
+  [/^It has (\d+) screens\.$/, (m) => `Elle contient ${m[1]} écran${m[1]==='1'?'':'s'}.`],
+  [/^(\d+) outside services$/, (m) => `${m[1]} services externes`],
+  [/^You asked: (.+)$/, (m) => `Tu as demandé : ${m[1]}`],
+  [/^(\d+) (important|worth fixing|minor)$/, (m) => `${m[1]} ${m[2]==='important'?'important'+(m[1]==='1'?'':'s'):m[2]==='worth fixing'?'à corriger':'mineur'+(m[1]==='1'?'':'s')}`],
+  [/^Theme is now (.+)\.$/, (m) => `Thème : ${m[1]}.`],
+  [/^Downloaded (.+)$/, (m) => `${m[1]} téléchargé`],
+];
+function tr_tpl(s) { if (LANG !== 'fr' || !s) return null; for (const [re, f] of TPL) { const m = s.match(re); if (m) return f(m); } return null; }
+function translateDom(rootEl = document.body) {
+  if (LANG !== 'fr') return;
+  const walker = document.createTreeWalker(rootEl, NodeFilter.SHOW_TEXT, { acceptNode: (n) => {
+    const p = n.parentElement;
+    if (!p || /^(SCRIPT|STYLE|CODE|PRE|KBD|svg)$/i.test(p.tagName) || p.closest('svg,script,style,code,pre,kbd')) return NodeFilter.FILTER_REJECT;
+    return t(n.nodeValue.trim()) !== n.nodeValue.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
+  }});
+  const nodes = [];
+  while (walker.nextNode()) nodes.push(walker.currentNode);
+  for (const n of nodes) { const v = n.nodeValue.trim(); const trd = t(v) === v ? null : t(v); if (trd) n.nodeValue = n.nodeValue.replace(v, trd); }
+  for (const e of rootEl.querySelectorAll('[title],[placeholder],[aria-label]')) {
+    for (const a of TRANSLATE_ATTRS) { const v = e.getAttribute(a); if (v) { const trd = t(v) === v ? null : t(v); if (trd) e.setAttribute(a, trd); } }
+  }
+}
+// re-translate whatever renders later (panels, menus, boards, toasts)
+let _trTimer = null;
+const _trObs = new MutationObserver(() => {
+  if (LANG !== 'fr') return;
+  clearTimeout(_trTimer);
+  _trTimer = setTimeout(() => { _trObs.disconnect(); translateDom(); _trObs.observe(document.body, { childList: true, subtree: true }); }, 60);
+});
+function setLang(l) {
+  LANG = LANGS[l] ? l : 'en';
+  I18N.set(LANG === 'pt-BR' ? 'pt-BR' : 'en');
+  store.set('lang', LANG);
+  if (window.FLOORPLAN_SERVER) fetch('/api/settings', { method: 'POST', headers: { 'content-type': 'application/json', 'x-floorplan-token': window.FLOORPLAN_SERVER.token }, body: JSON.stringify({ lang: LANG }) }).catch(() => {});
+  document.documentElement.lang = LANG;
+  location.reload();
+}
+_trObs.observe(document.body, { childList: true, subtree: true });
+// ---------- engine picker ----------
+function initLangEngineBar() {
+  const S = window.FLOORPLAN_SERVER;
+  const host = $('.hr');
+  if (!host) return;
+  document.documentElement.lang = LANG;
+  // small gear: opens the language/engine dialog on demand
+  const gear = document.createElement('button');
+  gear.id = 'setup-btn'; gear.className = 'btn icon'; gear.title = 'Language & engine';
+  gear.setAttribute('aria-label', 'Language and engine settings');
+  gear.textContent = '⚙';
+  gear.onclick = () => openSetupModal(false);
+  host.prepend(gear);
+  // flag buttons in the header: one small flag per language, active one highlighted
+  const FLAGS = {
+    en: '<svg width="20" height="14" viewBox="0 0 20 14"><rect width="20" height="14" fill="#012169"/><path d="M0 0l20 14M20 0L0 14" stroke="#fff" stroke-width="2.8"/><path d="M0 0l20 14M20 0L0 14" stroke="#C8102E" stroke-width="1.4"/><path d="M10 0v14M0 7h20" stroke="#fff" stroke-width="4.6"/><path d="M10 0v14M0 7h20" stroke="#C8102E" stroke-width="2.8"/></svg>',
+    fr: '<svg width="20" height="14" viewBox="0 0 20 14"><rect width="6.67" height="14" fill="#0055A4"/><rect x="6.67" width="6.67" height="14" fill="#fff"/><rect x="13.33" width="6.67" height="14" fill="#EF4135"/></svg>',
+    'pt-BR': '<span aria-hidden="true">🇧🇷</span>',
+  };
+  // one flag button shows the active language; a dropdown lists every language with its flag (scales to many)
+  const langWrap = document.createElement('div');
+  langWrap.id = 'lang-btns'; langWrap.style.position = 'relative';
+  const flagBtn = document.createElement('button');
+  flagBtn.className = 'btn icon'; flagBtn.title = t('Language'); flagBtn.setAttribute('aria-label', t('Language'));
+  flagBtn.innerHTML = (FLAGS[LANG] || LANG) + '<svg width="7" height="5" viewBox="0 0 7 5" style="margin-left:3px"><path d="M0 0l3.5 5L7 0z" fill="currentColor"/></svg>';
+  flagBtn.style.cssText = 'display:flex;align-items:center;padding:6px 8px;width:auto;height:auto';
+  let langMenu = null;
+  const closeLangMenu = () => { langMenu?.remove(); langMenu = null; };
+  document.addEventListener('click', (e) => { if (langMenu && !langMenu.contains(e.target) && !flagBtn.contains(e.target)) closeLangMenu(); });
+  flagBtn.onclick = (e) => {
+    e.stopPropagation();
+    if (langMenu) return closeLangMenu();
+    langMenu = document.createElement('div');
+    langMenu.style.cssText = 'position:absolute;top:calc(100% + 6px);right:0;z-index:1000;background:var(--bg);border:1px solid var(--raise-2);border-radius:10px;padding:4px;min-width:150px;box-shadow:0 8px 24px rgba(0,0,0,.25)';
+    langMenu.innerHTML = Object.entries(LANGS).map(([k, v]) => `<button class="btn soft" data-lang="${k}" style="width:100%;justify-content:flex-start;gap:8px;margin:0;display:flex;align-items:center">${FLAGS[k] || ''}<span>${v}</span>${k === LANG ? '<span style="margin-left:auto">✓</span>' : ''}</button>`).join('');
+    langMenu.querySelectorAll('[data-lang]').forEach((b) => b.onclick = async () => {
+      const nl = b.dataset.lang; closeLangMenu();
+      if (nl === LANG) return;
+      I18N.set(nl === 'pt-BR' ? 'pt-BR' : 'en');
+      if (S && !EXPORTED) {
+        try { await fetch('/api/settings', { method: 'POST', headers: { 'content-type': 'application/json', 'x-floorplan-token': S.token }, body: JSON.stringify({ lang: nl }) }); } catch {}
+        location.reload();
+      } else { store.set('lang', nl); location.reload(); }
+    });
+    langWrap.appendChild(langMenu);
+  };
+  langWrap.appendChild(flagBtn);
+  host.prepend(langWrap);
+  const configured = S && !EXPORTED ? S.configured : !!store.get('setup-done');
+  if (!configured) setTimeout(() => openSetupModal(true), 700);
+  // MCP mode: ask bar stays dimmed — the user's own agent answers via floorplan_ask
+  if (S?.useMcp) setTimeout(() => {
+    askInput.disabled = true; askSend.disabled = true;
+    askInput.placeholder = t('Use your own agent: it calls the floorplan_ask MCP tool');
+    $('#ask-engine')?.classList.remove('ok'); $('#ask-engine')?.classList.add('warn');
+    const tag = $('#ask-engine'); if (tag) tag.innerHTML = '<i></i>' + h(t('via MCP'));
+    askInput.title = askSend.title = t('Ask through your agent — the floorplan MCP server exposes floorplan_ask, floorplan_engines, floorplan_set_engine');
+    setWarning('mcp_mode');
+  }, 100);
+  // self-test: if the chosen engine can't answer (not signed in / no key), guide the user right away
+  if (S && !EXPORTED && configured && !S.useMcp) {
+    fetch('/api/auth-check', { method: 'POST', headers: { 'content-type': 'application/json', 'x-floorplan-token': S.token }, body: '{}' })
+      .then((r) => r.json())
+      .then((r) => { if (r && r.loggedIn === false) setTimeout(() => openAuthGuide(), 900); })
+      .catch(() => {});
+  }
+}
+function openSetupModal(first) {
+  const S = window.FLOORPLAN_SERVER;
+  document.getElementById('setup-ov')?.remove();
+  const ov = document.createElement('div');
+  ov.id = 'setup-ov';
+  const showEng = S && !EXPORTED && S.engines?.length;
+  ov.innerHTML = `<div class="setup-card" role="dialog" aria-modal="true">
+    <div class="setup-title">${h(t('Welcome to Floorplan'))}</div>
+    <p class="setup-sub">${h(t('Pick your language and answering engine.'))}</p>
+    <label for="setup-lang">${h(t('Language'))}</label>
+    <select id="setup-lang">${Object.entries(LANGS).map(([k, v]) => `<option value="${k}"${k === LANG ? ' selected' : ''}>${v}</option>`).join('')}</select>
+    ${showEng ? `<label for="setup-eng">${h(t('Answering engine'))}</label>
+    <select id="setup-eng">${S.engines.map((id) => `<option value="${id}"${id === (S.configured ? (S.want || S.engine) : (S.engine || S.want)) && !S.useMcp ? ' selected' : ''}>${h(S.engineNames?.[id] || id)}${S.engineScope?.[id] === 'cloud' ? ' · cloud' : ' · local'}</option>`).join('')}<option value="mcp"${S.useMcp ? ' selected' : ''}>${h(t('My own agent (MCP)'))}</option></select>
+    <div id="setup-modelrow" style="display:none">
+      <label for="setup-model">${h(t('Model'))}</label>
+      <select id="setup-model"></select>
+    </div>
+    <div id="setup-keyrow" style="display:none">
+      <label for="setup-key">${h(t('Devin API key'))}</label>
+      <input id="setup-key" type="password" autocomplete="off" spellcheck="false" placeholder="apk_…" />
+      <p class="setup-note">${h(t('Get a key at app.devin.ai → Settings → API Keys. It is stored in this project’s .env and sent only to Devin.'))}</p>
+    </div>` : ''}
+    <p class="setup-note">${first ? h(t('You can change these later via the gear button.')) : ''}</p>
+    <button class="setup-ok">${h(t('Let’s go'))}</button>
+  </div>`;
+  ov.addEventListener('click', (e) => { if (e.target === ov && !first) ov.remove(); });
+  const engSel2 = ov.querySelector('#setup-eng'), keyRow = ov.querySelector('#setup-keyrow'), modelRow = ov.querySelector('#setup-modelrow'), modelSel = ov.querySelector('#setup-model');
+  const fillModels = () => {
+    const id = engSel2?.value;
+    const list = S.engineModels?.[id] || [];
+    if (modelSel) {
+      modelSel.innerHTML = list.length ? list.map((m) => `<option value="${h(m.id)}"${m.id === (S.savedModels?.[id] || '') ? ' selected' : ''}>${h(m.label)}${m.free ? ' · ' + h(t('free')) : ''}</option>`).join('') : '';
+      if (list.length && !list.some((m) => m.id === (S.savedModels?.[id] || ''))) modelSel.value = list[0].id;
+    }
+    if (modelRow) modelRow.style.display = list.length && engSel2?.value !== 'mcp' ? 'block' : 'none';
+  };
+  const syncKeyRow = () => { const mcp = engSel2?.value === 'mcp'; if (keyRow) keyRow.style.display = engSel2?.value === 'devincloud' ? 'block' : 'none'; if (modelRow && mcp) modelRow.style.display = 'none'; fillModels(); };
+  if (engSel2) engSel2.addEventListener('change', syncKeyRow);
+  syncKeyRow();
+  document.body.appendChild(ov);
+  ov.querySelector('.setup-ok').onclick = async () => {
+    const lang = ov.querySelector('#setup-lang').value;
+    const eng = ov.querySelector('#setup-eng')?.value;
+    const keyVal = ov.querySelector('#setup-key')?.value?.trim();
+    const modelVal = ov.querySelector('#setup-model')?.value;
+    store.set('setup-done', 1);
+    store.set('lang', lang);
+    I18N.set(lang === 'pt-BR' ? 'pt-BR' : 'en');
+    ov.remove();
+    if (S && !EXPORTED) {
+      try {
+        const payload = { lang, configured: true, useMcp: eng === 'mcp' };
+        if (eng && eng !== 'mcp' && eng !== (S.want || S.engine)) payload.engine = eng;
+        if (keyVal) payload.devinKey = keyVal;
+        if (modelVal && eng) payload.models = { ...(S.savedModels || {}), [eng]: modelVal };
+        await fetch('/api/settings', { method: 'POST', headers: { 'content-type': 'application/json', 'x-floorplan-token': S.token }, body: JSON.stringify(payload) });
+      } catch {}
+      if (lang !== LANG || eng) { setTimeout(() => location.reload(), 250); return; }
+    }
+    if (lang !== LANG) setLang(lang);
+  };
+}
 const fmt = (n) => n >= 10000 ? Math.round(n / 1000) + 'k' : n >= 1000 ? (n / 1000).toFixed(1) + 'k' : String(n);
 const dirname = (p) => p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '';
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+const PLURAL_KEYS = { file: 'viewer.countFiles', 'planned file': 'viewer.countPlannedFiles', module: 'viewer.countModules', endpoint: 'viewer.countEndpoints', card: 'viewer.countCards', step: 'viewer.countSteps', connection: 'viewer.countConnections', call: 'viewer.countCalls', change: 'viewer.countChanges', place: 'viewer.countPlaces', item: 'viewer.countItems', thing: 'viewer.countThings' };
+const plural = (n, w) => PLURAL_KEYS[w] ? t(PLURAL_KEYS[w], { count: n }) : `${n} ${w}${n === 1 ? '' : 's'}`;
 function el(tag, attrs = {}, parent) {
   const e = document.createElementNS(NS, tag);
   for (const [k, v] of Object.entries(attrs)) if (v !== undefined && v !== null) e.setAttribute(k, v);
@@ -837,7 +1125,7 @@ for (const it of G.recent?.items || []) { if (!parentOf.has(it.id)) continue; if
 const recentIn = new Map();
 for (const id of recentBy.keys()) for (const a of chain(id).slice(1)) if (a !== 'root') { if (!recentIn.has(a)) recentIn.set(a, []); recentIn.get(a).push(id); }
 const recentOf = (item) => recentBy.get(item.startsWith('m:') ? 'f:' + item.slice(2) : item);
-const recentLabel = (list) => (list.some((x) => x.change === 'new') ? 'New' : 'Changed');
+const recentLabel = (list) => (list.some((x) => x.change === 'new') ? t('viewer.new') : t('viewer.changed'));
 let recentShown = !!store.get('recent-hl', true);
 const setRecentShown = (on) => { recentShown = on; store.set('recent-hl', on); document.body.classList.toggle('no-recent', !on); };
 document.body.classList.toggle('no-recent', !recentShown);
@@ -846,14 +1134,14 @@ function humanize(s) { s = s.replace(/[_\-.]+/g, ' ').replace(/([a-z])([A-Z])/g,
 
 function info(item) {
   if (item === 'root') return { type: 'root', name: G.project.name, desc: G.project.summary || '', kind: 'root' };
-  if (item === 'q:answer') return { type: 'answer', name: state.answer?.title || 'Answer', desc: state.answer?.question || '', kind: 'answer' };
-  const t = item.slice(0, 2);
-  if (t === 'n:') { const n = nodes.get(item.slice(2)); return { type: 'node', name: n.label, desc: n.summary, kind: n.kind, n }; }
-  if (t === 'd:') { const d = dirs.get(item); return { type: 'dir', name: humanize(d.path.split('/').pop()), desc: `${plural(d.files.length, 'file')} in ${d.path}/`, kind: 'dir', d, path: d.path + '/' }; }
-  if (t === 'f:') { const f = files.get(item.slice(2)); return { type: 'file', name: f.name, desc: f.d, kind: 'file', f, path: f.p }; }
-  if (t === 'm:') { const f = files.get(item.slice(2)); return { type: 'module', name: f.name, desc: f.d, kind: 'module', f, path: f.p }; }
-  if (t === 'r:') { const r = routes[+item.slice(2)]; return { type: 'route', name: r.name, desc: r.d, kind: 'route', r, f: files.get(r.f), path: `${r.m} ${r.p}` }; }
-  if (t === 's:') { const { f, s } = symOf(item); return { type: 'symbol', name: s[0], desc: s[4] || '', kind: symIcon(s[1]), symKind: s[1], f, s, path: `${f.p}:${s[2]}` }; }
+  if (item === 'q:answer') return { type: 'answer', name: state.answer?.title || t('viewer.answer'), desc: state.answer?.question || '', kind: 'answer' };
+  const tp = item.slice(0, 2);
+  if (tp === 'n:') { const n = nodes.get(item.slice(2)); return { type: 'node', name: n.label, desc: n.summary, kind: n.kind, n }; }
+  if (tp === 'd:') { const d = dirs.get(item); return { type: 'dir', name: humanize(d.path.split('/').pop()), desc: t('viewer.filesInDir', { files: plural(d.files.length, 'file'), path: d.path }), kind: 'dir', d, path: d.path + '/' }; }
+  if (tp === 'f:') { const f = files.get(item.slice(2)); return { type: 'file', name: f.name, desc: f.d, kind: 'file', f, path: f.p }; }
+  if (tp === 'm:') { const f = files.get(item.slice(2)); return { type: 'module', name: f.name, desc: f.d, kind: 'module', f, path: f.p }; }
+  if (tp === 'r:') { const r = routes[+item.slice(2)]; return { type: 'route', name: r.name, desc: r.d, kind: 'route', r, f: files.get(r.f), path: `${r.m} ${r.p}` }; }
+  if (tp === 's:') { const { f, s } = symOf(item); return { type: 'symbol', name: s[0], desc: s[4] || '', kind: symIcon(s[1]), symKind: s[1], f, s, path: `${f.p}:${s[2]}` }; }
   return { type: 'unknown', name: item, desc: '', kind: 'misc' };
 }
 const connEntity = (id) => id.replace(/^x:(in|out):/, '');
@@ -1008,11 +1296,11 @@ function cardFoot(item) {
   let size = '';
   if (i.type === 'node' && i.n.kind !== 'external') { const sub = (kids.get(item) || []).filter((k) => k.startsWith('n:')).length; size = sub ? plural(sub, 'module') : plural(statsOf(item).files, 'file'); }
   else if (i.type === 'dir') size = plural(statsOf(item).files, 'file');
-  else if (i.type === 'module') size = 'this file';
+  else if (i.type === 'module') size = t('viewer.thisFile');
   else if (i.type === 'file') { const nr = (routesByFile.get(i.f.p) || []).length; size = nr ? plural(nr, 'endpoint') : ''; }
   const rec = recentOf(item), inside = recentIn.get(item.startsWith('m:') ? 'f:' + item.slice(2) : item);
-  const pill = rec ? `<span class="rw">${recentLabel(rec)}</span>` : inside ? `<span class="rw soft">${inside.length} changed</span>` : '';
-  return size || pill ? `<div class="foot">${size ? `<span class="meta">${size}</span>` : '<span></span>'}${pill}</div>` : '';
+  const pill = rec ? `<span class="rw">${h(recentLabel(rec))}</span>` : inside ? `<span class="rw soft">${h(t('viewer.changedCount', { count: inside.length }))}</span>` : '';
+  return size || pill ? `<div class="foot">${size ? `<span class="meta">${h(size)}</span>` : '<span></span>'}${pill}</div>` : '';
 }
 /** Extra height a card needs beyond its base size: a footer, and a title long enough to wrap. */
 function cardExtraH(item) {
@@ -1025,7 +1313,7 @@ function cardExtraH(item) {
 function cardHTML(item) {
   const i = info(item);
   let head = '', title = '', desc = '', cls = i.type;
-  const dsc = (t, lines = 2) => t ? `<div class="desc" style="--lines:${lines}">${h(t)}</div>` : `<div class="desc empty">No description yet</div>`;
+  const dsc = (tx, lines = 2) => tx ? `<div class="desc" style="--lines:${lines}">${h(tx)}</div>` : `<div class="desc empty">${h(t('viewer.noDescription'))}</div>`;
   if (i.type === 'node') {
     const n = i.n;
     if (n.kind === 'external') cls += ' external';
@@ -1062,28 +1350,28 @@ function connectorHTML(c) {
 function cardTip(id) {
   if (id.startsWith('x:')) {
     const i = info(connEntity(id));
-    return `<div class="tt">${id.startsWith('x:in') ? 'From' : 'To'} ${h(i.name)}</div>${i.desc ? `<div class="td">${h(i.desc)}</div>` : ''}<div class="th"><span><span class="kbd">2×click</span> go there</span><span><span class="kbd">right-click</span> more</span></div>`;
+    return `<div class="tt">${h(t(id.startsWith('x:in') ? 'viewer.fromItem' : 'viewer.toItem', { name: i.name }))}</div>${i.desc ? `<div class="td">${h(i.desc)}</div>` : ''}<div class="th"><span><span class="kbd">${h(t('viewer.kbd2xClick'))}</span> ${h(t('viewer.hint2xGo'))}</span><span><span class="kbd">${h(t('viewer.kbdRightClick'))}</span> ${h(t('viewer.hintRightMore'))}</span></div>`;
   }
   const i = info(id);
   const st = statsOf(id);
-  const kind = i.type === 'node' ? i.kind : i.type === 'route' ? 'endpoint' : i.type === 'symbol' ? i.symKind : i.type === 'module' ? 'file' : i.type;
+  const kind = i.type === 'node' ? i.kind : i.type === 'route' ? t('viewer.endpoint') : i.type === 'symbol' ? i.symKind : i.type === 'module' || i.type === 'file' ? t('viewer.file') : i.type === 'dir' ? t('viewer.folder') : i.type;
   const where = i.type === 'node' ? (i.n.paths || []).join('\n') : i.type === 'route' ? `${i.f.p}${i.r.h ? ` · ${i.r.h}()` : ''}` : i.path || '';
-  const size = !st?.files ? '' : PLAN ? (i.type === 'file' || i.type === 'module' ? 'planned' : plural(st.files, 'planned file')) : i.type === 'file' || i.type === 'module' ? `${fmt(st.loc)} lines` : `${plural(st.files, 'file')} · ${fmt(st.loc)} lines`;
-  const hints = [drillable(id) && state.container !== id ? '<span><span class="kbd">2×click</span> open</span>' : '', '<span><span class="kbd">right-click</span> more</span>'].join('');
-  return `<div class="tt">${h(i.name)}</div><div class="td" style="text-transform:capitalize">${h(kind)}${size ? ` · ${size}` : ''}</div>${where ? `<div class="tp">${h(where)}</div>` : ''}${recentTip(id)}<div class="th">${hints}</div>`;
+  const size = !st?.files ? '' : PLAN ? (i.type === 'file' || i.type === 'module' ? t('viewer.planned') : plural(st.files, 'planned file')) : i.type === 'file' || i.type === 'module' ? t('viewer.linesCount', { count: fmt(st.loc) }) : `${plural(st.files, 'file')} · ${t('viewer.linesCount', { count: fmt(st.loc) })}`;
+  const hints = [drillable(id) && state.container !== id ? `<span><span class="kbd">${h(t('viewer.kbd2xClick'))}</span> ${h(t('viewer.hint2xOpen'))}</span>` : '', `<span><span class="kbd">${h(t('viewer.kbdRightClick'))}</span> ${h(t('viewer.hintRightMore'))}</span>`].join('');
+  return `<div class="tt">${h(i.name)}</div><div class="td" style="text-transform:capitalize">${h(kind)}${size ? ` · ${h(size)}` : ''}</div>${where ? `<div class="tp">${h(where)}</div>` : ''}${recentTip(id)}<div class="th">${hints}</div>`;
 }
 /** Hover lines for recent work: what changed on this card and how it serves the request, or what changed inside it. */
 function recentTip(id) {
   if (!recentShown) return '';
   const key = id.startsWith('m:') ? 'f:' + id.slice(2) : id;
-  const task = (t) => h(recentTasks[t]?.title || 'Recent work');
+  const task = (tk) => h(recentTasks[tk]?.title || t('recent.label'));
   const rec = recentBy.get(key);
-  if (rec) return rec.map((x) => `<div class="trw"><div class="trh">${x.change === 'new' ? 'New' : 'Changed'} · ${task(x.task)}</div>${x.note ? `<div class="trn">${h(x.note)}</div>` : ''}</div>`).join('');
+  if (rec) return rec.map((x) => `<div class="trw"><div class="trh">${h(x.change === 'new' ? t('viewer.new') : t('viewer.changed'))} · ${task(x.task)}</div>${x.note ? `<div class="trn">${h(x.note)}</div>` : ''}</div>`).join('');
   const inside = recentIn.get(key);
   if (!inside) return '';
   const tasks = [...new Set(inside.flatMap((x) => recentBy.get(x).map((r) => r.task)))];
   const names = inside.slice(0, 3).map((x) => info(x).name);
-  return `<div class="trw"><div class="trh">${inside.length} changed inside · ${tasks.map(task).join(', ')}</div><div class="trn">${h(names.join(', '))}${inside.length > 3 ? ` and ${inside.length - 3} more` : ''}</div></div>`;
+  return `<div class="trw"><div class="trh">${h(t('viewer.changedInside', { count: inside.length }))} · ${tasks.map(task).join(', ')}</div><div class="trn">${h(names.join(', '))}${inside.length > 3 ? ` ${h(t('viewer.andMore', { count: inside.length - 3 }))}` : ''}</div></div>`;
 }
 
 // ======================= layout =======================
@@ -1141,7 +1429,7 @@ async function render(opts = {}) {
   const loading = setTimeout(() => $('#loading').classList.add('on'), 160);
   let res;
   try { res = await layout(view); }
-  catch (e) { console.error(e); clearTimeout(loading); $('#loading').classList.remove('on'); $('#empty').hidden = false; $('#empty').textContent = 'Layout failed: ' + e.message; return; }
+  catch (e) { console.error(e); clearTimeout(loading); $('#loading').classList.remove('on'); $('#empty').hidden = false; $('#empty').textContent = t('viewer.layoutFailed', { message: e.message }); return; }
   clearTimeout(loading);
   $('#loading').classList.remove('on');
   if (token !== renderToken) return;
@@ -1150,7 +1438,7 @@ async function render(opts = {}) {
   draw(view, res);
   renderContext(); renderCrumbs(); renderLegend(view);
   $('#empty').hidden = view.visible.length > 0;
-  $('#empty').textContent = view.visible.length ? '' : 'Nothing inside.';
+  $('#empty').textContent = view.visible.length ? '' : t('viewer.nothingInside');
   if (opts.keepTransform) applyTransform(); else fit(false);
   applySelection();
   if (opts.after) opts.after();
@@ -1213,7 +1501,7 @@ function drawColumns(g, view, res) {
   const outs = res.children.filter((c) => c.id.startsWith('x:out:'));
   const mid = res.children.filter((c) => !c.id.startsWith('x:'));
   const y = Math.min(...res.children.map((c) => c.y)) - 26;
-  const cols = [[span(ins), 'Used by'], [span(mid), `Inside ${info(state.container).name}`], [span(outs), 'Uses']];
+  const cols = [[span(ins), t('viewer.colUsedBy')], [span(mid), t('viewer.colInside', { name: info(state.container).name })], [span(outs), t('viewer.colUses')]];
   for (const [s, label] of cols) {
     if (!s) continue;
     const [x0, x1] = s, cx = (x0 + x1) / 2;
@@ -1249,14 +1537,14 @@ function endpointsOf(e) {
   return [...m.entries()].sort((a, b) => b[1] - a[1]).map(([ri, n]) => ({ r: routes[ri], i: ri, n }));
 }
 function edgeTip(e) {
-  if (e.k === 'contains') return `<div class="tt">${h(nameOf(e.a))} contains ${h(nameOf(e.b))}</div>`;
+  if (e.k === 'contains') return `<div class="tt">${h(t('viewer.contains', { a: nameOf(e.a), b: nameOf(e.b) }))}</div>`;
   const eps = endpointsOf(e);
   const names = [...new Set(e.links.flatMap((l) => l.names || []))];
   const labels = [...new Set(e.links.flatMap((l) => l.labels || []))].filter((x) => !/^[A-Z]+ \//.test(x));
   const desc = e.links.map((l) => l.desc).find(Boolean);
-  const meta = eps.length ? eps.slice(0, 4).map((x) => `${x.r.m} ${x.r.p}`).join('\n') + (eps.length > 4 ? `\n+${eps.length - 4} more` : '')
-    : names.length ? 'uses ' + names.slice(0, 8).join(', ') + (names.length > 8 ? '…' : '') : labels.slice(0, 4).join('\n');
-  return `<div class="tt">${h(nameOf(e.a))} → ${h(nameOf(e.b))}</div><div class="td">${h(KIND_LABEL[e.k])} · ${plural(e.w, 'connection')}${eps.length ? ` · ${plural(eps.length, 'endpoint')}` : ''}</div>${desc ? `<div class="td">${h(desc)}</div>` : ''}${meta ? `<div class="tp">${h(meta)}</div>` : ''}<div class="th"><span><span class="kbd">click</span> details</span><span><span class="kbd">right-click</span> more</span></div>`;
+  const meta = eps.length ? eps.slice(0, 4).map((x) => `${x.r.m} ${x.r.p}`).join('\n') + (eps.length > 4 ? `\n${t('viewer.plusMore', { count: eps.length - 4 })}` : '')
+    : names.length ? t('viewer.usesNames', { names: names.slice(0, 8).join(', ') + (names.length > 8 ? '…' : '') }) : labels.slice(0, 4).join('\n');
+  return `<div class="tt">${h(nameOf(e.a))} → ${h(nameOf(e.b))}</div><div class="td">${h(KIND_LABEL[e.k])} · ${h(plural(e.w, 'connection'))}${eps.length ? ` · ${h(plural(eps.length, 'endpoint'))}` : ''}</div>${desc ? `<div class="td">${h(desc)}</div>` : ''}${meta ? `<div class="tp">${h(meta)}</div>` : ''}<div class="th"><span><span class="kbd">${h(t('viewer.kbdClick'))}</span> ${h(t('viewer.hintClickDetails'))}</span><span><span class="kbd">${h(t('viewer.kbdRightClick'))}</span> ${h(t('viewer.hintRightMore'))}</span></div>`;
 }
 
 // ======================= right-click menus =======================
@@ -1285,36 +1573,36 @@ function itemMenu(id) {
   const url = fileForEditor && editorUrl(...fileForEditor);
   return [
     { title: i.name },
-    id.startsWith('x:') ? { label: `Go to ${i.name}`, icon: 'right', hint: '2×click', run: () => reveal(real) }
-      : drillable(real) && state.container !== real ? { label: 'Open', icon: 'drill', hint: '2×click', run: () => open(real) } : null,
-    state.container === 'q:answer' && !id.startsWith('x:') ? { label: 'Show on the map', icon: 'external', run: () => reveal(real) } : null,
-    EXPORTED ? (HOST_ASK ? { label: 'Ask about this', icon: 'spark', run: () => askHost([real]) } : null) : { label: 'Ask about this', icon: 'spark', run: () => addAskContext(real) },
-    { label: 'Show details', icon: 'panel', run: () => { setPanel(true); if (id.startsWith('x:')) reveal(real); else select(id); } },
+    id.startsWith('x:') ? { label: t('viewer.menu.goTo', { name: i.name }), icon: 'right', hint: t('viewer.kbd2xClick'), run: () => reveal(real) }
+      : drillable(real) && state.container !== real ? { label: t('viewer.menu.open'), icon: 'drill', hint: t('viewer.kbd2xClick'), run: () => open(real) } : null,
+    state.container === 'q:answer' && !id.startsWith('x:') ? { label: t('viewer.menu.showOnMap'), icon: 'external', run: () => reveal(real) } : null,
+    EXPORTED ? (HOST_ASK ? { label: t('viewer.menu.askAboutThis'), icon: 'spark', run: () => askHost([real]) } : null) : { label: t('viewer.menu.askAboutThis'), icon: 'spark', run: () => addAskContext(real) },
+    { label: t('viewer.menu.showDetails'), icon: 'panel', run: () => { setPanel(true); if (id.startsWith('x:')) reveal(real); else select(id); } },
     '-',
-    path ? { label: i.type === 'route' ? 'Copy endpoint' : 'Copy path', icon: 'copy', run: () => copy(path) } : null,
-    { label: 'Copy name', icon: 'copy', run: () => copy(i.name) },
-    url ? { label: 'Open in editor', icon: 'open', run: () => { location.href = url; } } : null,
+    path ? { label: i.type === 'route' ? t('viewer.menu.copyEndpoint') : t('viewer.menu.copyPath'), icon: 'copy', run: () => copy(path) } : null,
+    { label: t('viewer.menu.copyName'), icon: 'copy', run: () => copy(i.name) },
+    url ? { label: t('viewer.menu.openInEditor'), icon: 'open', run: () => { location.href = url; } } : null,
   ];
 }
 function edgeMenu(e) {
   const ep = (x) => x.startsWith('x:') ? connEntity(x) : x.startsWith('m:') ? 'f:' + x.slice(2) : x;
   return [
     { title: `${nameOf(e.a)} → ${nameOf(e.b)}` },
-    EXPORTED ? (HOST_ASK ? { label: 'Ask about this connection', icon: 'spark', run: () => askHost([ep(e.a), ep(e.b)]) } : null) : { label: 'Ask about this connection', icon: 'spark', run: () => { addAskContext(ep(e.a)); addAskContext(ep(e.b)); } },
-    { label: 'Show details', icon: 'panel', run: () => { setPanel(true); select({ edge: e.id }); } },
+    EXPORTED ? (HOST_ASK ? { label: t('viewer.menu.askAboutConnection'), icon: 'spark', run: () => askHost([ep(e.a), ep(e.b)]) } : null) : { label: t('viewer.menu.askAboutConnection'), icon: 'spark', run: () => { addAskContext(ep(e.a)); addAskContext(ep(e.b)); } },
+    { label: t('viewer.menu.showDetails'), icon: 'panel', run: () => { setPanel(true); select({ edge: e.id }); } },
     '-',
-    { label: `Go to ${nameOf(e.a)}`, icon: 'left', run: () => reveal(ep(e.a)) },
-    { label: `Go to ${nameOf(e.b)}`, icon: 'right', run: () => reveal(ep(e.b)) },
+    { label: t('viewer.menu.goTo', { name: nameOf(e.a) }), icon: 'left', run: () => reveal(ep(e.a)) },
+    { label: t('viewer.menu.goTo', { name: nameOf(e.b) }), icon: 'right', run: () => reveal(ep(e.b)) },
   ];
 }
 function canvasMenu() {
   return [
-    { label: 'Fit to screen', icon: 'fit', hint: 'F', run: () => fit(true) },
-    state.container !== 'root' ? { label: 'Up one level', icon: 'left', hint: '⌫', run: up } : null,
-    state.container !== 'root' ? { label: 'Back to overview', icon: 'home', run: () => go('root') } : null,
+    { label: t('viewer.menu.fitToScreen'), icon: 'fit', hint: 'F', run: () => fit(true) },
+    state.container !== 'root' ? { label: t('viewer.menu.upOneLevel'), icon: 'left', hint: '⌫', run: up } : null,
+    state.container !== 'root' ? { label: t('viewer.menu.backToOverview'), icon: 'home', run: () => go('root') } : null,
     '-',
-    { label: 'Search', icon: 'search', hint: '/', run: openPalette },
-    EXPORTED ? (HOST_ASK ? { label: 'Ask about this view', icon: 'spark', run: () => askHost(state.container !== 'root' && state.container !== 'q:answer' ? [state.container] : []) } : null) : { label: 'Ask about this view', icon: 'spark', run: () => { if (state.container !== 'root' && state.container !== 'q:answer') addAskContext(state.container); askInput.focus(); } },
+    { label: t('viewer.menu.search'), icon: 'search', hint: '/', run: openPalette },
+    EXPORTED ? (HOST_ASK ? { label: t('viewer.menu.askAboutView'), icon: 'spark', run: () => askHost(state.container !== 'root' && state.container !== 'q:answer' ? [state.container] : []) } : null) : { label: t('viewer.menu.askAboutView'), icon: 'spark', run: () => { if (state.container !== 'root' && state.container !== 'q:answer') addAskContext(state.container); askInput.focus(); } },
   ];
 }
 // An exported copy shown inside another page has no Ask bar of its own, but the page around it may have one. That
@@ -1323,7 +1611,7 @@ function canvasMenu() {
 function askHost(ids) {
   const items = ids.filter((id) => Q.exists(id)).map((id) => ({ id, name: info(id).name }));
   window.parent.postMessage({ type: 'floorplan:ask', items }, '*');
-  toast(items.length ? `Asking about ${items.map((x) => x.name).join(' and ')}` : 'Ask about this view');
+  toast(items.length ? t('viewer.ask.askingAbout', { names: items.map((x) => x.name).join(` ${t('viewer.ask.and')} `) }) : t('viewer.menu.askAboutView'));
 }
 svg.addEventListener('contextmenu', (ev) => { ev.preventDefault(); hideTip(); openMenu(ev, canvasMenu()); });
 window.addEventListener('pointerdown', (ev) => { if (!ctxEl.hidden && !ctxEl.contains(ev.target)) closeMenu(); }, true);
@@ -1528,13 +1816,13 @@ function applySelection() {
 // ======================= chrome: context, crumbs, legend =======================
 function renderContext() {
   if (state.container === 'q:answer') {
-    $('#context').innerHTML = `<div class="k"><span class="ico" style="--c:var(--on)">${icon(state.answer.icon || 'spark')}</span>${h(state.answer.kind || 'Answer')} · ${plural(state.answer.items.length, 'card')}</div><h1>${h(state.answer.title)}</h1><p>${h(state.answer.question)}</p>`;
+    $('#context').innerHTML = `<div class="k"><span class="ico" style="--c:var(--on)">${icon(state.answer.icon || 'spark')}</span>${h(state.answer.kind || t('viewer.answer'))} · ${h(plural(state.answer.items.length, 'card'))}</div><h1>${h(state.answer.title)}</h1><p>${h(state.answer.question)}</p>`;
     return;
   }
   const i = info(state.container);
-  const kind = state.container === 'root' ? 'Overview' : i.type === 'node' ? i.kind.charAt(0).toUpperCase() + i.kind.slice(1) : i.type === 'dir' ? 'Folder' : i.type === 'file' ? 'File' : i.type;
+  const kind = state.container === 'root' ? t('viewer.overview') : i.type === 'node' ? i.kind.charAt(0).toUpperCase() + i.kind.slice(1) : i.type === 'dir' ? t('viewer.folder') : i.type === 'file' ? t('viewer.file') : i.type;
   const badge = state.container === 'root' ? '' : `<span class="ico" style="--c:${colorOf(i)}">${icon(iconKey(i))}</span>`;
-  $('#context').innerHTML = `<div class="k">${badge}${h(kind)}</div><h1>${h(i.name)}</h1>${i.desc ? `<p class="cd" id="ctx-desc">${h(i.desc)}</p>` : ''}${state.view?.hidden ? `<p class="cx" style="color:var(--text-3);font-size:12.5px;margin-top:8px">${state.view.hidden} more exports aren't imported by name anywhere; they're listed in the details panel.</p>` : ''}${i.desc ? '<button type="button" class="ctx-more" aria-controls="ctx-desc" hidden></button>' : ''}`;
+  $('#context').innerHTML = `<div class="k">${badge}${h(kind)}</div><h1>${h(i.name)}</h1>${i.desc ? `<p class="cd" id="ctx-desc">${h(i.desc)}</p>` : ''}${state.view?.hidden ? `<p class="cx" style="color:var(--text-3);font-size:12.5px;margin-top:8px">${h(t('viewer.moreExportsHidden', { count: state.view.hidden }))}</p>` : ''}${i.desc ? '<button type="button" class="ctx-more" aria-controls="ctx-desc" hidden></button>' : ''}`;
   foldContext();
 }
 /** On a phone the description folds to one line; the More / Less toggle shows only when there's more to read, and the choice is remembered on this device. */
@@ -1547,7 +1835,7 @@ function foldContext() {
   ctx.classList.toggle('folded', !open);
   more.hidden = !long;
   desc.inert = isPhone() && long && !open; // folded on a phone: links on the hidden lines can't be tabbed to; More opens it
-  more.textContent = open ? 'Less' : 'More';
+  more.textContent = open ? t('viewer.less') : t('viewer.more');
   more.setAttribute('aria-expanded', String(open));
   more.onclick = () => { store.set('contextOpen', !open); foldContext(); };
 }
@@ -1557,7 +1845,7 @@ function renderCrumbs() {
   path.forEach((item, idx) => {
     if (idx) { const s = document.createElement('span'); s.className = 'sep'; s.textContent = '/'; c.appendChild(s); }
     const b = document.createElement('button');
-    b.textContent = revealHidden(item === 'root' ? 'Overview' : item === 'q:answer' ? `${state.answer.kind || 'Answer'}: ${state.answer.title}` : info(item).name);
+    b.textContent = revealHidden(item === 'root' ? t('viewer.overview') : item === 'q:answer' ? `${state.answer.kind || t('viewer.answer')}: ${state.answer.title}` : info(item).name);
     if (item === state.container) b.className = 'cur';
     b.onclick = () => go(item, { select: path[idx + 1] || null });
     c.appendChild(b);
@@ -1567,22 +1855,22 @@ function renderCrumbs() {
 function renderLegend(view) {
   const total = {}; for (const l of G.links) total[l.k] = (total[l.k] || 0) + 1;
   const here = {}; for (const e of view.edges) here[e.k] = (here[e.k] || 0) + 1;
-  const L = $('#legend'); L.innerHTML = '<div class="lh">Show connections</div>';
-  const techRow = () => { const lab = document.createElement('label'); lab.className = 'tech' + (technical() ? '' : ' off'); lab.innerHTML = `<input type="checkbox" ${technical() ? 'checked' : ''}><span>Show technical detail</span><span class="tog" style="margin-left:auto"></span>`; lab.querySelector('input').onchange = (ev) => setTechnical(ev.target.checked); return lab; };
+  const L = $('#legend'); L.innerHTML = `<div class="lh">${h(t('viewer.legend.showConnections'))}</div>`;
+  const techRow = () => { const lab = document.createElement('label'); lab.className = 'tech' + (technical() ? '' : ' off'); lab.innerHTML = `<input type="checkbox" ${technical() ? 'checked' : ''}><span>${h(t('viewer.legend.showTechnical'))}</span><span class="tog" style="margin-left:auto"></span>`; lab.querySelector('input').onchange = (ev) => setTechnical(ev.target.checked); return lab; };
   let off = 0;
   for (const k of KINDS) {
     if (!total[k]) continue;
     if (!state.kinds[k]) off++;
     const lab = document.createElement('label');
     lab.className = state.kinds[k] ? '' : 'off';
-    lab.innerHTML = `<input type="checkbox" ${state.kinds[k] ? 'checked' : ''}><span class="sw" style="background:var(--k-${k})"></span>${KIND_LABEL[k]}<span class="n">${here[k] || ''}</span><span class="tog"></span>`;
+    lab.innerHTML = `<input type="checkbox" ${state.kinds[k] ? 'checked' : ''}><span class="sw" style="background:var(--k-${k})"></span>${h(KIND_LABEL[k])}<span class="n">${here[k] || ''}</span><span class="tog"></span>`;
     lab.querySelector('input').onchange = (ev) => { state.kinds[k] = ev.target.checked; store.set('kinds', state.kinds); render({ keepTransform: true }); };
     L.appendChild(lab);
   }
   L.appendChild(techRow());
   if (recentBy.size) {
     const lab = document.createElement('label'); lab.className = 'tech' + (recentShown ? '' : ' off');
-    lab.innerHTML = `<input type="checkbox" ${recentShown ? 'checked' : ''}><span>Highlight recent work</span><span class="tog" style="margin-left:auto"></span>`;
+    lab.innerHTML = `<input type="checkbox" ${recentShown ? 'checked' : ''}><span>${h(t('viewer.legend.highlightRecent'))}</span><span class="tog" style="margin-left:auto"></span>`;
     lab.querySelector('input').onchange = (ev) => { setRecentShown(ev.target.checked); lab.classList.toggle('off', !ev.target.checked); };
     L.appendChild(lab);
   }
@@ -1623,12 +1911,12 @@ const routeRow = (ri, extra = '') => {
   const r = routes[ri];
   return `<a class="row" data-go="r:${ri}"><span class="method" style="--m:${methodVar(r.m)};margin-top:1px">${h(r.m)}</span><span class="rt"><div class="rn">${h(r.name)}</div>${r.d ? `<div class="rd">${h(r.d)}</div>` : ''}<div class="rp">${h(r.p)}</div></span>${extra ? `<span class="rc">${extra}</span>` : ''}</a>`;
 };
-const listSec = (title, rows, count, max = 30) => rows.length ? `<div class="sec"><h3>${h(title)} <span class="c">${count ?? rows.length}</span></h3><div class="list">${rows.slice(0, max).join('')}${rows.length > max ? `<div class="more">+${rows.length - max} more</div>` : ''}</div></div>` : '';
-const pathBox = (p) => `<div class="pp"><span>${h(p)}</span><button data-copy="${hk(p)}" title="Copy">${iconI('copy')}</button></div>`;
+const listSec = (title, rows, count, max = 30) => rows.length ? `<div class="sec"><h3>${h(title)} <span class="c">${count ?? rows.length}</span></h3><div class="list">${rows.slice(0, max).join('')}${rows.length > max ? `<div class="more">${h(t('viewer.plusMore', { count: rows.length - max }))}</div>` : ''}</div></div>` : '';
+const pathBox = (p) => `<div class="pp"><span>${h(p)}</span><button data-copy="${hk(p)}" title="${h(t('viewer.copy'))}">${iconI('copy')}</button></div>`;
 function header(i) {
-  const kind = i.type === 'node' ? i.kind : i.type === 'symbol' ? i.symKind : i.type === 'route' ? 'Endpoint' : i.type === 'module' ? 'file' : i.type;
+  const kind = i.type === 'node' ? i.kind : i.type === 'symbol' ? i.symKind : i.type === 'route' ? t('viewer.endpoint') : i.type === 'module' || i.type === 'file' ? t('viewer.file') : i.type === 'dir' ? t('viewer.folder') : i.type;
   return `<div class="ph"><span class="ico" style="--c:${colorOf(i)}">${icon(iconKey(i))}</span><span class="kindlabel">${h(kind)}</span></div>
-    <h2 class="pt">${h(i.name)}</h2>${i.desc ? `<p class="pd">${h(i.desc)}</p>` : '<p class="pd empty">No description yet.</p>'}`;
+    <h2 class="pt">${h(i.name)}</h2>${i.desc ? `<p class="pd">${h(i.desc)}</p>` : `<p class="pd empty">${h(t('viewer.noDescriptionPeriod'))}</p>`}`;
 }
 
 function renderPanel() {
@@ -1670,43 +1958,43 @@ function renderPanel() {
 
 function answerPanel() {
   const a = state.answer;
-  return `<div class="sec"><div class="ph"><span class="ico" style="--c:var(--accent)">${icon('feature')}</span><span class="kind">${h(a.kind || 'Answer')}</span></div><h2 class="pt">${h(a.title)}</h2><p class="pd">${h(a.question)}</p>${a.kind && a.answer ? `<div class="pd md">${md(a.answer)}</div>` : ''}
-      <div class="actions"><button class="btn soft" data-goroot>Back to map</button></div></div>
-    ${listSec('On this board', a.items.map((x, i) => { const ii = info(x.id); return `<a class="row" data-sel="${hk(x.id)}"><span class="anote" style="margin:0;padding:0;background:none;border:0"><b>${i + 1}</b></span><span class="rt"><div class="rn">${h(ii.name)}</div>${x.note ? `<div class="rd">${h(x.note)}</div>` : ''}${ii.path ? `<div class="rp">${h(ii.path)}</div>` : ''}</span></a>`; }))}
-    ${a.steps?.length >= 2 ? `<div class="sec"><h3>Walkthrough <span class="c">${a.steps.length}</span></h3><div class="list">${a.steps.map((s, i) => `<a class="row" data-sel="${hk(s.id)}"><span class="dot" style="background:var(--accent)"></span><span class="rt"><div class="rn">${i + 1}. ${h(info(s.id).name)}</div><div class="rd">${h(s.note)}</div></span></a>`).join('')}</div></div>` : ''}`;
+  return `<div class="sec"><div class="ph"><span class="ico" style="--c:var(--accent)">${icon('feature')}</span><span class="kind">${h(a.kind || t('viewer.answer'))}</span></div><h2 class="pt">${h(a.title)}</h2><p class="pd">${h(a.question)}</p>${a.kind && a.answer ? `<div class="pd md">${md(a.answer)}</div>` : ''}
+      <div class="actions"><button class="btn soft" data-goroot>${h(t('viewer.panel.backToMap'))}</button></div></div>
+    ${listSec(t('viewer.panel.onThisBoard'), a.items.map((x, i) => { const ii = info(x.id); return `<a class="row" data-sel="${hk(x.id)}"><span class="anote" style="margin:0;padding:0;background:none;border:0"><b>${i + 1}</b></span><span class="rt"><div class="rn">${h(ii.name)}</div>${x.note ? `<div class="rd">${h(x.note)}</div>` : ''}${ii.path ? `<div class="rp">${h(ii.path)}</div>` : ''}</span></a>`; }))}
+    ${a.steps?.length >= 2 ? `<div class="sec"><h3>${h(t('viewer.panel.walkthrough'))} <span class="c">${a.steps.length}</span></h3><div class="list">${a.steps.map((s, i) => `<a class="row" data-sel="${hk(s.id)}"><span class="dot" style="background:var(--accent)"></span><span class="rt"><div class="rn">${i + 1}. ${h(info(s.id).name)}</div><div class="rd">${h(s.note)}</div></span></a>`).join('')}</div></div>` : ''}`;
 }
 
 // Top-level parts, grouped under names people understand instead of bare colour dots.
 const SYSTEM_GROUPS = [
-  { label: 'Apps people use', hint: 'what users and staff open', kinds: ['ui'] },
-  { label: 'Behind the scenes', hint: 'servers, background work, shared code', kinds: ['service', 'worker', 'library', 'feature', 'data', 'config'] },
-  { label: 'Outside services', hint: 'other companies your app relies on', kinds: ['external'] },
-  { label: 'Developer tools', hint: 'scripts, tests, deployment', kinds: ['script', 'test', 'infra'] },
+  { labelKey: 'viewer.panel.groupUi', hintKey: 'viewer.panel.groupUiHint', kinds: ['ui'] },
+  { labelKey: 'viewer.panel.groupBack', hintKey: 'viewer.panel.groupBackHint', kinds: ['service', 'worker', 'library', 'feature', 'data', 'config'] },
+  { labelKey: 'viewer.panel.groupExt', hintKey: 'viewer.panel.groupExtHint', kinds: ['external'] },
+  { labelKey: 'viewer.panel.groupDev', hintKey: 'viewer.panel.groupDevHint', kinds: ['script', 'test', 'infra'] },
 ];
 function systemsSection(tops) {
   const placed = new Set();
   const parts = SYSTEM_GROUPS.map((g) => {
-    const items = tops.filter((t) => g.kinds.includes(info(t).kind));
-    items.forEach((t) => placed.add(t));
-    return items.length ? `<div class="group-h">${h(g.label)}<span class="gd">${h(g.hint)}</span></div><div class="list">${items.map((t) => rowFor(t, info(t).kind === 'external' ? '' : technical() && !PLAN && statsOf(t)?.files ? fmt(statsOf(t).loc) + ' loc' : statsOf(t)?.files ? plural(statsOf(t).files, 'file') : '')).join('')}</div>` : '';
+    const items = tops.filter((tp) => g.kinds.includes(info(tp).kind));
+    items.forEach((tp) => placed.add(tp));
+    return items.length ? `<div class="group-h">${h(t(g.labelKey))}<span class="gd">${h(t(g.hintKey))}</span></div><div class="list">${items.map((tp) => rowFor(tp, info(tp).kind === 'external' ? '' : technical() && !PLAN && statsOf(tp)?.files ? t('viewer.locShort', { count: fmt(statsOf(tp).loc) }) : statsOf(tp)?.files ? plural(statsOf(tp).files, 'file') : '')).join('')}</div>` : '';
   });
-  const rest = tops.filter((t) => !placed.has(t));
-  if (rest.length) parts.push(`<div class="group-h">Other</div><div class="list">${rest.map((t) => rowFor(t)).join('')}</div>`);
-  return `<div class="sec"><h3>Systems <span class="c">${tops.length}</span></h3>${parts.join('')}</div>`;
+  const rest = tops.filter((tp) => !placed.has(tp));
+  if (rest.length) parts.push(`<div class="group-h">${h(t('viewer.other'))}</div><div class="list">${rest.map((tp) => rowFor(tp)).join('')}</div>`);
+  return `<div class="sec"><h3>${h(t('viewer.panel.systems'))} <span class="c">${tops.length}</span></h3>${parts.join('')}</div>`;
 }
 
 function overviewPanel() {
   const p = G.project;
   const tops = kids.get('root') || [];
   const undescribed = G.files.filter((f) => f.auto).length + routes.filter((r) => r.auto).length;
-  return `<div class="sec"><div class="ph"><span class="ico" style="--c:var(--accent)">${icon('feature')}</span><span class="kind">${PLAN ? 'Blueprint' : 'Codebase'}</span></div><h2 class="pt">${h(p.name)}</h2>${p.summary ? `<p class="pd">${h(p.summary)}</p>` : ''}
-      <div class="stats" style="margin-top:14px"><div><b>${fmt(G.meta.counts.files)}</b><span>${PLAN ? 'planned files' : 'files'}</span></div>${PLAN ? `<div><b>${fmt((G.screens || []).length)}</b><span>screens</span></div>` : `<div><b>${fmt(G.meta.counts.loc)}</b><span>lines</span></div>`}<div><b>${fmt(routes.length)}</b><span>endpoints</span></div></div>
-      ${undescribed ? `<div class="callout">${undescribed} files and endpoints still use generated names. Run the skill again to describe them.</div>` : ''}</div>
+  return `<div class="sec"><div class="ph"><span class="ico" style="--c:var(--accent)">${icon('feature')}</span><span class="kind">${h(PLAN ? t('viewer.panel.blueprint') : t('viewer.panel.codebase'))}</span></div><h2 class="pt">${h(p.name)}</h2>${p.summary ? `<p class="pd">${h(p.summary)}</p>` : ''}
+      <div class="stats" style="margin-top:14px"><div><b>${fmt(G.meta.counts.files)}</b><span>${h(PLAN ? t('viewer.panel.plannedFiles') : t('viewer.panel.files'))}</span></div>${PLAN ? `<div><b>${fmt((G.screens || []).length)}</b><span>${h(t('viewer.panel.screens'))}</span></div>` : `<div><b>${fmt(G.meta.counts.loc)}</b><span>${h(t('viewer.panel.lines'))}</span></div>`}<div><b>${fmt(routes.length)}</b><span>${h(t('viewer.panel.endpoints'))}</span></div></div>
+      ${undescribed ? `<div class="callout">${h(t('viewer.panel.undescribed', { count: undescribed }))}</div>` : ''}</div>
     ${systemsSection(tops)}
-    ${listSec('Guided flows', G.flows.map((f) => `<a class="row" data-flow="${hk(f.id)}"><span class="dot" style="background:var(--accent)"></span><span class="rt"><div class="rn">${h(f.title)}</div>${f.description ? `<div class="rd">${h(f.description)}</div>` : ''}</span><span class="rc">${f.steps.length} steps</span></a>`))}
-    ${listSec('Repositories', G.meta.repos.map((r) => `<div class="row" style="cursor:default"><span class="dot" style="background:var(--text-4)"></span><span class="rt"><div class="rn">${h(r.name)}</div><div class="rp">${h(r.branch || '')} @ ${h((r.head || '').slice(0, 7))}</div></span></div>`))}
-    ${p.entrypoints?.length ? listSec('Entrypoints', p.entrypoints.filter((e) => files.has(e)).map((e) => rowFor('f:' + e))) : ''}
-    <div class="sec" style="color:var(--text-3);line-height:1.7;font-size:12px">Click a card to inspect it · double-click to open it<br><span class="kbd">/</span> search · <span class="kbd">⌫</span> up · <span class="kbd">F</span> fit · <span class="kbd">P</span> inspector</div>`;
+    ${listSec(t('viewer.panel.guidedFlows'), G.flows.map((f) => `<a class="row" data-flow="${hk(f.id)}"><span class="dot" style="background:var(--accent)"></span><span class="rt"><div class="rn">${h(f.title)}</div>${f.description ? `<div class="rd">${h(f.description)}</div>` : ''}</span><span class="rc">${h(plural(f.steps.length, 'step'))}</span></a>`))}
+    ${listSec(t('viewer.panel.repositories'), G.meta.repos.map((r) => `<div class="row" style="cursor:default"><span class="dot" style="background:var(--text-4)"></span><span class="rt"><div class="rn">${h(r.name)}</div><div class="rp">${h(r.branch || '')} @ ${h((r.head || '').slice(0, 7))}</div></span></div>`))}
+    ${p.entrypoints?.length ? listSec(t('viewer.panel.entrypoints'), p.entrypoints.filter((e) => files.has(e)).map((e) => rowFor('f:' + e))) : ''}
+    <div class="sec" style="color:var(--text-3);line-height:1.7;font-size:12px">${h(t('viewer.panel.shortcutsLine1'))}<br><span class="kbd">/</span> ${h(t('viewer.panel.shortcutSearch'))} · <span class="kbd">⌫</span> ${h(t('viewer.panel.shortcutUp'))} · <span class="kbd">F</span> ${h(t('viewer.panel.shortcutFit'))} · <span class="kbd">P</span> ${h(t('viewer.panel.shortcutInspector'))}</div>`;
 }
 
 function connections(item) {
@@ -1731,8 +2019,8 @@ function itemPanel(item, viaConnector) {
   const i = info(item);
   let html = `<div class="sec">${header(i)}`;
   const actions = [];
-  if (drillable(item) && state.container !== item) actions.push(`<button class="btn soft" data-open="${hk(item)}">${iconI('drill')}Open</button>`);
-  if (viaConnector || (parentOf.get(item) !== state.container && state.container !== item)) actions.push(`<button class="btn soft" data-go="${hk(item)}">Show on map</button>`);
+  if (drillable(item) && state.container !== item) actions.push(`<button class="btn soft" data-open="${hk(item)}">${iconI('drill')}${h(t('viewer.menu.open'))}</button>`);
+  if (viaConnector || (parentOf.get(item) !== state.container && state.container !== item)) actions.push(`<button class="btn soft" data-go="${hk(item)}">${h(t('viewer.panel.showOnMap'))}</button>`);
   if (i.type === 'node' || i.type === 'dir') {
     const n = i.n, s = statsOf(item);
     if (n?.details) html += n.details.split(/\n\n+/).map((p) => `<p class="pd" style="margin-top:8px">${h(p)}</p>`).join('');
@@ -1744,51 +2032,51 @@ function itemPanel(item, viaConnector) {
       const tot = langs.reduce((a, [, v]) => a + v, 0) || 1;
       const palette = ['#a78bfa', '#38bdf8', '#34d399', '#fbbf24', '#f472b6'];
       const nr = routes.filter((r) => chain('f:' + r.f).includes(item)).length;
-      html += `<div class="sec"><div class="stats"><div><b>${fmt(s.files)}</b><span>${PLAN ? 'planned files' : 'files'}</span></div>${PLAN ? '' : `<div><b>${fmt(s.loc)}</b><span>lines</span></div>`}<div><b>${nr}</b><span>endpoints</span></div></div>
+      html += `<div class="sec"><div class="stats"><div><b>${fmt(s.files)}</b><span>${h(PLAN ? t('viewer.panel.plannedFiles') : t('viewer.panel.files'))}</span></div>${PLAN ? '' : `<div><b>${fmt(s.loc)}</b><span>${h(t('viewer.panel.lines'))}</span></div>`}<div><b>${nr}</b><span>${h(t('viewer.panel.endpoints'))}</span></div></div>
         ${langs.length && !PLAN ? `<div class="bar">${langs.map(([, v], k) => `<span style="flex:${v};background:${palette[k]}"></span>`).join('')}</div><div class="legend-row">${langs.map(([l, v], k) => `<span><span class="dot" style="background:${palette[k]}"></span>${h(l)} ${Math.round((v / tot) * 100)}%</span>`).join('')}</div>` : ''}</div>`;
     }
-    if (n?.packages?.length || n?.hosts?.length || n?.tags?.length) html += `<div class="sec"><h3>Matched by</h3><div class="tags">${[...n.packages.map((p) => 'pkg ' + p), ...n.hosts.map((p) => 'host ' + p), ...n.tags.map((t) => '#' + t)].map((t) => `<span class="tag">${h(t)}</span>`).join('')}</div></div>`;
-    html += listSec('Inside', (kids.get(item) || []).filter((k) => !k.startsWith('f:')).map((k) => rowFor(k)));
+    if (n?.packages?.length || n?.hosts?.length || n?.tags?.length) html += `<div class="sec"><h3>${h(t('viewer.panel.matchedBy'))}</h3><div class="tags">${[...n.packages.map((p) => 'pkg ' + p), ...n.hosts.map((p) => 'host ' + p), ...n.tags.map((tg) => '#' + tg)].map((tg) => `<span class="tag">${h(tg)}</span>`).join('')}</div></div>`;
+    html += listSec(t('viewer.panel.inside'), (kids.get(item) || []).filter((k) => !k.startsWith('f:')).map((k) => rowFor(k)));
     const c = connections(item);
-    html += listSec('Used by', c.inn) + listSec('Depends on', c.out);
+    html += listSec(t('viewer.panel.usedByTitle'), c.inn) + listSec(t('viewer.panel.dependsOn'), c.out);
     const fl = (i.d ? i.d.files : G.files.filter((f) => chain('f:' + f.p).includes(item))).slice().sort((a, b) => b.loc - a.loc);
-    html += listSec(PLAN ? 'Planned files' : 'Files', fl.map((f) => rowFor('f:' + f.p, PLAN ? '' : fmt(f.loc))), fl.length, 25);
+    html += listSec(PLAN ? t('viewer.panel.plannedFilesTitle') : t('viewer.panel.filesTitle'), fl.map((f) => rowFor('f:' + f.p, PLAN ? '' : fmt(f.loc))), fl.length, 25);
   } else if (i.type === 'file' || i.type === 'module') {
     const f = i.f, fid = 'f:' + f.p, url = editorUrl(f.p);
     if (f.note) html += `<div class="callout">${h(f.note)}</div>`;
-    if (f.tooLarge) html += `<div class="callout">Too big for Floorplan to read, so what it uses, its endpoints and any secrets in it weren’t checked. Ask Claude or Codex to update the floorplan with a bigger file limit to include it.</div>`;
+    if (f.tooLarge) html += `<div class="callout">${h(t('viewer.panel.tooLarge'))}</div>`;
     html += pathBox(f.p);
-    if (url) actions.push(`<a class="btn soft" href="${hk(url)}">${iconI('open')}Open in editor</a>`);
+    if (url) actions.push(`<a class="btn soft" href="${hk(url)}">${iconI('open')}${h(t('viewer.menu.openInEditor'))}</a>`);
     if (actions.length) html += `<div class="actions">${actions.join('')}</div>`;
     const owner = nodes.get(f.n);
-    html += `</div><div class="sec"><div class="stats">${PLAN ? `<div><b>${fmt(G.links.filter((l) => l.a === fid).length)}</b><span>uses</span></div>` : `<div><b>${fmt(f.loc)}</b><span>lines</span></div>`}<div><b>${(routesByFile.get(f.p) || []).length}</b><span>endpoints</span></div><div><b>${technical() ? (f.s || []).length : fmt(G.links.filter((l) => l.b === 'f:' + f.p).length)}</b><span>${technical() ? 'exports' : 'used by'}</span></div></div>
-      ${owner ? `<div class="list" style="margin-top:12px">${rowFor('n:' + owner.id, 'module')}</div>` : ''}</div>`;
-    html += listSec('Endpoints', (routesByFile.get(f.p) || []).map((ri) => routeRow(ri)), undefined, 60);
+    html += `</div><div class="sec"><div class="stats">${PLAN ? `<div><b>${fmt(G.links.filter((l) => l.a === fid).length)}</b><span>${h(t('viewer.panel.uses'))}</span></div>` : `<div><b>${fmt(f.loc)}</b><span>${h(t('viewer.panel.lines'))}</span></div>`}<div><b>${(routesByFile.get(f.p) || []).length}</b><span>${h(t('viewer.panel.endpoints'))}</span></div><div><b>${technical() ? (f.s || []).length : fmt(G.links.filter((l) => l.b === 'f:' + f.p).length)}</b><span>${h(technical() ? t('viewer.panel.exports') : t('viewer.panel.usedBy'))}</span></div></div>
+      ${owner ? `<div class="list" style="margin-top:12px">${rowFor('n:' + owner.id, t('viewer.panel.module'))}</div>` : ''}</div>`;
+    html += listSec(t('viewer.panel.endpointsTitle'), (routesByFile.get(f.p) || []).map((ri) => routeRow(ri)), undefined, 60);
     const inL = G.links.filter((l) => l.b === fid), outL = G.links.filter((l) => l.a === fid);
     const rowL = (l, other) => rowFor(other, l.calls?.length ? plural(l.calls.length, 'call') : KIND_LABEL[l.k], `var(--k-${l.k})`);
-    html += listSec('Used by', inL.map((l) => rowL(l, l.a)));
-    html += listSec('Depends on', outL.map((l) => rowL(l, l.b)));
+    html += listSec(t('viewer.panel.usedByTitle'), inL.map((l) => rowL(l, l.a)));
+    html += listSec(t('viewer.panel.dependsOn'), outL.map((l) => rowL(l, l.b)));
     const handlers = new Set((routesByFile.get(f.p) || []).map((ri) => routes[ri].h));
-    if (technical()) html += listSec('Exports', (f.s || []).map((s, k) => [s, k]).filter(([s]) => !handlers.has(s[0])).map(([s, k]) => `<a class="row" ${parentOf.has(`s:${f.p}#${k}`) ? `data-go="s:${hk(f.p)}#${k}"` : ''}><span class="dot" style="background:var(--n-symbol)"></span><span class="rt"><div class="rn" style="font-family:var(--mono);font-size:12px">${h(s[0])}</div>${s[4] ? `<div class="rd">${h(s[4])}</div>` : ''}</span><span class="rc">${h(s[1])} · L${s[2]}</span></a>`), undefined, 60);
+    if (technical()) html += listSec(t('viewer.panel.exportsTitle'), (f.s || []).map((s, k) => [s, k]).filter(([s]) => !handlers.has(s[0])).map(([s, k]) => `<a class="row" ${parentOf.has(`s:${f.p}#${k}`) ? `data-go="s:${hk(f.p)}#${k}"` : ''}><span class="dot" style="background:var(--n-symbol)"></span><span class="rt"><div class="rn" style="font-family:var(--mono);font-size:12px">${h(s[0])}</div>${s[4] ? `<div class="rd">${h(s[4])}</div>` : ''}</span><span class="rc">${h(s[1])} · L${s[2]}</span></a>`), undefined, 60);
   } else if (i.type === 'route') {
     const r = i.r, url = editorUrl(r.f, r.l);
     html += pathBox(`${r.m} ${r.p}`);
-    if (url) actions.push(`<a class="btn soft" href="${hk(url)}">${iconI('open')}Open handler</a>`);
+    if (url) actions.push(`<a class="btn soft" href="${hk(url)}">${iconI('open')}${h(t('viewer.panel.openHandler'))}</a>`);
     html += `<div class="actions">${actions.join('')}</div></div>`;
-    html += `<div class="sec"><h3>Handled by</h3><div class="list">${rowFor('f:' + r.f, r.h ? h(r.h) + '()' : '')}</div></div>`;
+    html += `<div class="sec"><h3>${h(t('viewer.panel.handledBy'))}</h3><div class="list">${rowFor('f:' + r.f, r.h ? h(r.h) + '()' : '')}</div></div>`;
     const ri = routes.indexOf(r);
     const callers = new Map();
     for (const l of G.links) { const n = (l.calls || []).filter(([x]) => x === ri).length; if (n) callers.set(l.a, (callers.get(l.a) || 0) + n); }
-    html += callers.size ? listSec('Called from', [...callers.entries()].map(([a, n]) => rowFor(a, plural(n, 'call'), 'var(--k-http)')))
-      : `<div class="sec"><h3>Called from</h3><p class="pd empty">No call sites matched in the scanned code. It may be called by an external system, or through a URL built at runtime.</p></div>`;
+    html += callers.size ? listSec(t('viewer.panel.calledFrom'), [...callers.entries()].map(([a, n]) => rowFor(a, plural(n, 'call'), 'var(--k-http)')))
+      : `<div class="sec"><h3>${h(t('viewer.panel.calledFrom'))}</h3><p class="pd empty">${h(t('viewer.panel.noCallSites'))}</p></div>`;
   } else if (i.type === 'symbol') {
     const url = editorUrl(i.f.p, i.s[2]);
     html += pathBox(`${i.f.p}:${i.s[2]}`);
-    if (url) actions.push(`<a class="btn soft" href="${hk(url)}">${iconI('open')}Open in editor</a>`);
+    if (url) actions.push(`<a class="btn soft" href="${hk(url)}">${iconI('open')}${h(t('viewer.menu.openInEditor'))}</a>`);
     html += `<div class="actions">${actions.join('')}</div></div>`;
-    html += `<div class="sec"><h3>Defined in</h3><div class="list">${rowFor('f:' + i.f.p)}</div></div>`;
+    html += `<div class="sec"><h3>${h(t('viewer.panel.definedIn'))}</h3><div class="list">${rowFor('f:' + i.f.p)}</div></div>`;
     const users = G.links.filter((l) => l.b === 'f:' + i.f.p && (l.names || []).some((nm) => nm === i.s[0] || (nm === 'default' && i.s[3])));
-    html += listSec('Imported by', users.map((l) => rowFor(l.a)));
+    html += listSec(t('viewer.panel.importedBy'), users.map((l) => rowFor(l.a)));
   } else html += '</div>';
   return html;
 }
@@ -1800,13 +2088,15 @@ function edgePanel(e) {
   const desc = e.links.map((l) => l.desc).filter(Boolean);
   const ep = (id) => id.startsWith('x:') ? connEntity(id) : id;
   const pairs = e.links.filter((l) => l.a.startsWith('f:') || l.b.startsWith('f:'));
-  return `<div class="sec"><div class="ph"><span class="ico" style="--c:var(--k-${e.k})">${icon(e.k === 'http' ? 'route' : 'feature')}</span><span class="kind">${KIND_LABEL[e.k]} connection</span></div>
+  const summaryText = desc.length ? desc.join(' ')
+    : `${eps.length ? t('viewer.panel.edgeAcross', { connections: plural(e.w, 'connection'), endpoints: plural(eps.length, 'endpoint') }) : plural(e.w, 'connection')}${e.k === 'http' && eps.length ? t('viewer.panel.edgeMatched') : ''}.`;
+  return `<div class="sec"><div class="ph"><span class="ico" style="--c:var(--k-${e.k})">${icon(e.k === 'http' ? 'route' : 'feature')}</span><span class="kind">${h(t('viewer.panel.edgeConnection', { kind: KIND_LABEL[e.k] }))}</span></div>
       <h2 class="pt">${h(nameOf(e.a))} → ${h(nameOf(e.b))}</h2>
-      <p class="pd">${desc.length ? h(desc.join(' ')) : `${plural(e.w, 'connection')}${eps.length ? ` across ${plural(eps.length, 'endpoint')}` : ''}${e.k === 'http' && eps.length ? ', matched from call sites to route definitions' : ''}.`}</p>
-      <div class="actions"><button class="btn soft" data-go="${hk(ep(e.a))}">Go to source</button><button class="btn soft" data-go="${hk(ep(e.b))}">Go to target</button></div></div>
-    ${listSec('Endpoints', eps.map((x) => routeRow(x.i, plural(x.n, 'call'))), eps.length, 40)}
-    ${names.length && technical() ? `<div class="sec"><h3>Imported names <span class="c">${names.length}</span></h3><div class="tags">${names.slice(0, 60).map((x) => `<span class="tag">${h(x)}</span>`).join('')}</div></div>` : ''}
-    ${listSec('Files involved', pairs.map((l) => { const a = l.a.startsWith('f:') ? files.get(l.a.slice(2)) : null, b = l.b.startsWith('f:') ? files.get(l.b.slice(2)) : null;
+      <p class="pd">${h(summaryText)}</p>
+      <div class="actions"><button class="btn soft" data-go="${hk(ep(e.a))}">${h(t('viewer.panel.goToSource'))}</button><button class="btn soft" data-go="${hk(ep(e.b))}">${h(t('viewer.panel.goToTarget'))}</button></div></div>
+    ${listSec(t('viewer.panel.endpointsTitle'), eps.map((x) => routeRow(x.i, plural(x.n, 'call'))), eps.length, 40)}
+    ${names.length && technical() ? `<div class="sec"><h3>${h(t('viewer.panel.importedNames'))} <span class="c">${names.length}</span></h3><div class="tags">${names.slice(0, 60).map((x) => `<span class="tag">${h(x)}</span>`).join('')}</div></div>` : ''}
+    ${listSec(t('viewer.panel.filesInvolved'), pairs.map((l) => { const a = l.a.startsWith('f:') ? files.get(l.a.slice(2)) : null, b = l.b.startsWith('f:') ? files.get(l.b.slice(2)) : null;
       return `<a class="row" data-go="${hk(l.a)}"><span class="dot" style="background:var(--k-${l.k})"></span><span class="rt"><div class="rn">${h(a ? a.name : nameOf(l.a))} → ${h(b ? b.name : nameOf(l.b))}</div><div class="rp">${h(a ? a.p : '')}</div></span><span class="rc">${l.w}</span></a>`; }), pairs.length, 40)}`;
 }
 
@@ -1842,7 +2132,7 @@ function runSearch() {
     const ii = info(it.id);
     const ic = it.kind === 'route' ? `<span class="method" style="--m:${methodVar(ii.r.m)}">${h(ii.r.m)}</span>` : `<span class="ico" style="--c:${colorOf(ii)}">${icon(iconKey(ii))}</span>`;
     return `<div class="r${i === 0 ? ' active' : ''}" data-i="${i}">${ic}<span class="rt"><div class="rn">${h(it.name)}</div><div class="rd">${h(it.desc || it.path)}</div></span><span class="rk">${h(it.kind === 'route' ? ii.r.p : it.kind)}</span></div>`;
-  }).join('') || '<div class="empty">No matches</div>';
+  }).join('') || `<div class="empty">${h(t('viewer.palette.noMatches'))}</div>`;
   sRes.querySelectorAll('.r').forEach((r) => { r.addEventListener('mousedown', (ev) => { ev.preventDefault(); pick(+r.dataset.i); }); r.addEventListener('mousemove', () => setActive(+r.dataset.i)); });
 }
 function setActive(i) { sActive = i; sRes.querySelectorAll('.r').forEach((r, k) => r.classList.toggle('active', k === i)); sRes.children[i]?.scrollIntoView({ block: 'nearest' }); }
@@ -1861,19 +2151,19 @@ const fm = $('#flowmenu');
 fm.addEventListener('click', (ev) => ev.stopPropagation());
 function renderFlowMenu() {
   fm.innerHTML = G.flows.map((f) => f.custom && !EXPORTED
-    ? `<div class="r custom" data-flow="${hk(f.id)}"><div class="rt"><b>${h(f.title)}<span class="yours">yours</span></b><span>${f.steps.length} steps${f.description ? ' · ' + h(f.description) : ''}</span></div><button class="del" data-del="${hk(f.id)}" title="Delete flow">${iconI('x')}</button></div>`
-    : `<div class="r" data-flow="${hk(f.id)}"><b>${h(f.title)}</b><span>${f.steps.length} steps${f.description ? ' · ' + h(f.description) : ''}</span></div>`).join('')
-    + (EXPORTED ? (G.flows.length ? '' : '<div class="r" style="cursor:default"><span>No flows in this copy.</span></div>') : (G.flows.length ? '<div class="mi-sep"></div>' : '')
-    + `<div class="r new" data-new>${iconI('spark')}<b>Request a new flow…</b></div>`);
+    ? `<div class="r custom" data-flow="${hk(f.id)}"><div class="rt"><b>${h(f.title)}<span class="yours">${h(t('viewer.yours'))}</span></b><span>${h(plural(f.steps.length, 'step'))}${f.description ? ' · ' + h(f.description) : ''}</span></div><button class="del" data-del="${hk(f.id)}" title="${h(t('viewer.flows.deleteFlow'))}">${iconI('x')}</button></div>`
+    : `<div class="r" data-flow="${hk(f.id)}"><b>${h(f.title)}</b><span>${h(plural(f.steps.length, 'step'))}${f.description ? ' · ' + h(f.description) : ''}</span></div>`).join('')
+    + (EXPORTED ? (G.flows.length ? '' : `<div class="r" style="cursor:default"><span>${h(t('viewer.flows.noFlowsExported'))}</span></div>`) : (G.flows.length ? '<div class="mi-sep"></div>' : '')
+    + `<div class="r new" data-new>${iconI('spark')}<b>${h(t('viewer.flows.requestNew'))}</b></div>`);
   fm.querySelectorAll('[data-flow]').forEach((r) => r.onclick = () => { fm.classList.remove('open'); startFlow(r.dataset.flow); });
   fm.querySelectorAll('[data-del]').forEach((b) => b.onclick = (ev) => { ev.stopPropagation(); deleteCustomFlow(b.dataset.del); });
   const nf = fm.querySelector('[data-new]'); if (nf) nf.onclick = showFlowForm;
 }
 function showFlowForm() {
-  fm.innerHTML = `<form class="ff"><label>Describe what to trace, and ${AGENT.name} builds a step-by-step flow through the map.</label>
-    <textarea placeholder="e.g. How does an order end up charged through Stripe?" spellcheck="false"></textarea>
-    ${askState.engine ? '' : `<div class="note">Needs ${AGENT.cli} (run node floorplan/serve.mjs)${AGENT.id === 'claude' ? ' or the Claude app' : ''}.</div>`}
-    <div class="ffa"><button type="button" class="btn" data-cancel>Cancel</button><button type="submit" class="btn primary" ${askState.engine ? '' : 'disabled'}>Build flow</button></div></form>`;
+  fm.innerHTML = `<form class="ff"><label>${h(t('viewer.flows.formLabel', { agent: AGENT.name }))}</label>
+    <textarea placeholder="${h(t('viewer.flows.formPlaceholder'))}" spellcheck="false"></textarea>
+    ${askState.engine ? '' : `<div class="note">${h(t('viewer.flows.formNeeds', { cli: AGENT.cli, orApp: AGENT.id === 'claude' ? t('viewer.flows.formOrClaudeApp') : '' }))}</div>`}
+    <div class="ffa"><button type="button" class="btn" data-cancel>${h(t('viewer.cancel'))}</button><button type="submit" class="btn primary" ${askState.engine ? '' : 'disabled'}>${h(t('viewer.flows.buildFlow'))}</button></div></form>`;
   const form = fm.querySelector('form'), ta = form.querySelector('textarea');
   setTimeout(() => ta.focus(), 30);
   ta.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); form.requestSubmit(); } if (ev.key === 'Escape') { ev.stopPropagation(); renderFlowMenu(); } });
@@ -1922,7 +2212,7 @@ async function loadCustomFlows() {
 (function liveReload() {
   const S = window.FLOORPLAN_SERVER;
   if (!S || typeof EventSource === 'undefined') return;
-  const reload = () => { toast('Map updated'); setTimeout(() => location.reload(), 500); };
+  const reload = () => { toast(t('viewer.ask.mapUpdated')); setTimeout(() => location.reload(), 500); };
   const es = new EventSource('/api/events?token=' + encodeURIComponent(S.token));
   es.addEventListener('reload', reload);
   es.onerror = () => {
@@ -1940,20 +2230,20 @@ async function requestFlow(prompt) {
   if (askState.busy) cancelAsk();
   setBusy(true);
   askState.ctl = new AbortController();
-  const label = `New flow: ${prompt}`;
-  const lines = ['Thinking…'];
-  const progress = (t) => { lines.push(t); showProgress(label, lines.slice(-6)); };
+  const label = t('viewer.flows.newFlowLabel', { prompt });
+  const lines = [t('viewer.ask.thinking')];
+  const progress = (tx) => { lines.push(tx); showProgress(label, lines.slice(-6)); };
   showProgress(label, lines);
   try {
     const raw = askState.engine === 'cli' ? await askViaCli(prompt, progress, 'flow') : await askViaApp(prompt, progress, 'flow');
     const steps = (raw.steps || []).map((s) => ({ ref: String(s.id || ''), note: String(s.note || '') })).filter((s) => Q.exists(s.ref));
-    if (steps.length < 2) throw { code: 'flow_empty', message: `${AGENT.name} couldn't find enough connected steps for that. Try naming where it starts or ends.` };
+    if (steps.length < 2) throw { code: 'flow_empty', message: t('viewer.flows.flowEmpty', { agent: AGENT.name }) };
     const fl = { id: 'custom-' + Date.now().toString(36), title: String(raw.title || prompt).slice(0, 80), description: String(raw.description || ''), steps, custom: true };
     G.flows.push(fl);
     await saveCustomFlow(fl);
     renderFlowMenu();
-    sheetShell(label, `<p>Added <strong>${h(fl.title)}</strong> to Flows, ${plural(fl.steps.length, 'step')}.${fl.description ? ' ' + h(fl.description) : ''}</p>
-      <div class="sheet-actions"><button class="btn soft" data-play="${hk(fl.id)}">${iconI('right')}Play again</button></div>`);
+    sheetShell(label, `<p>${t('viewer.flows.addedFlow', { title: h(fl.title), steps: h(plural(fl.steps.length, 'step')) })}${fl.description ? ' ' + h(fl.description) : ''}</p>
+      <div class="sheet-actions"><button class="btn soft" data-play="${hk(fl.id)}">${iconI('right')}${h(t('viewer.flows.playAgain'))}</button></div>`);
     sheet.querySelector('[data-play]').onclick = () => startFlow(fl.id);
     startFlow(fl.id);
   } catch (e) {
@@ -1979,8 +2269,8 @@ function flowStep() {
   const a = f.steps[i].ref, b = f.steps[i + 1]?.ref;
   const container = b ? lcaContainer(a, b) : parentOf.get(a) || 'root';
   const bar = $('#flowbar'); bar.hidden = false;
-  bar.innerHTML = `<div class="ft"><div class="fk">${h(f.title)} · step ${i + 1} of ${f.steps.length}</div><b>${h(info(a).name)}</b>${b ? ` <span>→</span> <b>${h(info(b).name)}</b>` : ''}<br><span>${h(f.steps[i].note)}</span><div class="dots">${f.steps.map((_, k) => `<i class="${k <= i ? 'on' : ''}"></i>`).join('')}</div></div>
-    <button class="btn icon" id="fl-prev" ${i === 0 ? 'disabled' : ''}>${iconI('left')}</button><button class="btn icon" id="fl-next">${iconI(i >= f.steps.length - 1 ? 'x' : 'right')}</button><button class="btn icon" id="fl-x" title="Exit">${iconI('x')}</button>`;
+  bar.innerHTML = `<div class="ft"><div class="fk">${h(t('viewer.flows.stepOf', { title: f.title, current: i + 1, total: f.steps.length }))}</div><b>${h(info(a).name)}</b>${b ? ` <span>→</span> <b>${h(info(b).name)}</b>` : ''}<br><span>${h(f.steps[i].note)}</span><div class="dots">${f.steps.map((_, k) => `<i class="${k <= i ? 'on' : ''}"></i>`).join('')}</div></div>
+    <button class="btn icon" id="fl-prev" ${i === 0 ? 'disabled' : ''}>${iconI('left')}</button><button class="btn icon" id="fl-next">${iconI(i >= f.steps.length - 1 ? 'x' : 'right')}</button><button class="btn icon" id="fl-x" title="${h(t('viewer.flows.exit'))}">${iconI('x')}</button>`;
   $('#fl-prev').onclick = () => { state.flow.i--; flowStep(); };
   $('#fl-next').onclick = () => { if (state.flow.i >= f.steps.length - 1) stopFlow(); else { state.flow.i++; flowStep(); } };
   $('#fl-x').onclick = stopFlow;
@@ -2016,32 +2306,100 @@ const Q = createGraphQuery(G);
 const askState = { engine: null, sample: null, busy: false, ctl: null, session: null, turns: [], last: null };
 const askInput = $('#ask-input'), askSend = $('#ask-send'), sheet = $('#ask-sheet'), warn = $('#ask-warn');
 const DOCS = 'https://docs.claude.com/en/docs/claude-code/overview'; // the Claude app's tip: install the CLI
+let currentWarning = null, currentEngineLabel = null;
 const WARNINGS = {
   no_engine: `Asking needs <b>${AGENT.cli}</b>. From the codebase root run <code>node floorplan/serve.mjs</code>${AGENT.id === 'claude' ? ', or open this map in the Claude app' : ''}.`,
   cli_missing: `Requires <b>${AGENT.cli}</b> installed to work. <a href="${AGENT.docs}" target="_blank" rel="noopener">Install it</a>, then restart <code>serve.mjs</code>.`,
   not_logged_in: `${Cap(AGENT.cli)} isn't signed in. ${AGENT.signIn}`,
+  mcp_mode: `MCP mode: the Ask bar is handled by <b>your own agent</b> — it calls <code>floorplan_ask</code> on the floorplan MCP server. Re-enable a built-in engine via ⚙.`,
   app_unavailable: `Claude isn't available for this map in this view.`,
   not_granted: `Claude access was declined for this map. Reload the page to be asked again.`,
   cli_tip: `Install the <b>Claude Code CLI</b> for a better experience: it can read your source code, not just this map. <a href="${DOCS}" target="_blank" rel="noopener">Install it</a>, then run <code>node floorplan/serve.mjs</code> in the codebase.`,
 };
 function setWarning(code) {
+  currentWarning = code || null;
   warn.hidden = !code;
   warn.classList.toggle('info', code === 'cli_tip');
   if (!code) return;
-  warn.innerHTML = `<svg class="i" viewBox="0 0 24 24"><path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg><span>${WARNINGS[code] || h(code)}</span>${code === 'no_engine' ? '<button type="button" data-copycmd>Copy command</button>' : code === 'cli_tip' ? '<button type="button" data-dismiss>Got it</button>' : ''}`;
+  warn.innerHTML = `<svg class="i" viewBox="0 0 24 24"><path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg><span>${t(WARNINGS[code] || code)}</span>${code === 'no_engine' ? '<button type="button" data-copycmd>Copy command</button>' : code === 'cli_tip' ? '<button type="button" data-dismiss>Got it</button>' : code === 'not_logged_in' ? `<button type="button" data-authfix>${t('Fix it')}</button>` : ''}`;
+  warn.querySelector('[data-authfix]')?.addEventListener('click', () => openAuthGuide());
   warn.querySelector('[data-dismiss]')?.addEventListener('click', () => setWarning(null));
-  warn.querySelector('[data-copycmd]')?.addEventListener('click', (e) => { const b = e.currentTarget; copy('node floorplan/serve.mjs', { select: warn.querySelector('code') }).then((ok) => { if (ok) b.textContent = 'Copied'; }); });
+  warn.querySelector('[data-copycmd]')?.addEventListener('click', (e) => { const b = e.currentTarget; copy('node floorplan/serve.mjs', { select: warn.querySelector('code') }).then((ok) => { if (ok) b.textContent = t('viewer.copied'); }); });
+}
+// guided re-auth: shows the exact commands for the CLI and re-checks once the user says it's done.
+// {EXE} is replaced by the detected CLI path, so commands are ready to paste as-is.
+const AUTH_GUIDE = {
+  devin: {
+    title: 'Sign in to Devin',
+    steps: [
+      '1. Press <b>Start sign-in</b> below to open the Devin sign-in in your browser',
+      '2. Sign in (or paste your personal API key if it asks for one — get it at <a href="https://app.devin.ai/settings/api-keys" target="_blank" rel="noopener">app.devin.ai → Settings → API Keys</a>)',
+      '3. Come back here and press <b>I did it — check</b>',
+    ],
+  },
+  claude: { title: 'Sign in to Claude Code', steps: ['1. In a terminal, run <code>{EXE} auth login</code> and follow the link', '2. Come back and press <b>I did it — check</b>'] },
+  codex: { title: 'Sign in to Codex', steps: ['1. In a terminal, run <code>{EXE} login</code>', '2. Come back and press <b>I did it — check</b>'] },
+  devincloud: { title: 'Add a Devin API key', steps: ['1. Open <a href="https://app.devin.ai/settings/api-keys" target="_blank" rel="noopener">app.devin.ai → Settings → API Keys</a>', '2. Put <code>DEVIN_API_KEY=your_key</code> in this project’s <code>.env</code> (or paste it in ⚙ → Devin Cloud API)', '3. Press <b>I did it — check</b>'] },
+};
+async function openAuthGuide() {
+  const S = window.FLOORPLAN_SERVER;
+  const g = AUTH_GUIDE[S?.want || S?.engine] || AUTH_GUIDE.devin;
+  document.getElementById('setup-ov')?.remove();
+  const ov = document.createElement('div');
+  ov.id = 'setup-ov';
+  ov.innerHTML = `<div class="setup-card" role="dialog" aria-modal="true">
+    <div class="setup-title">${h(t(g.title))}</div>
+    <div class="setup-sub" style="text-align:left;line-height:1.6">${g.steps.map((s) => `<p style="margin:6px 0">${t(s).split('{EXE}').join(`<wbr>` + h(S.cliPath || 'devin'))}</p>`).join('')}</div>
+    <p class="setup-note" id="auth-guide-note"></p>
+    <p class="setup-note" style="margin-top:10px" id="auth-mcp-note"><a href="#" id="auth-mcp-link" style="color:var(--accent)">${h(t('No luck signing in?'))}</a></p>
+    <div id="auth-mcp-box" style="display:none;margin-top:8px;padding:10px;border:1px solid var(--raise-2);border-radius:8px;font-size:.85rem;line-height:1.5">
+      ${t('Sign-in can fail on some accounts. You can keep using the map through <b>your own agent</b>: it calls <code>floorplan_ask</code> on the floorplan MCP server and reads the map for you.')}
+      <button class="setup-ok" id="auth-mcp-btn" style="background:var(--raise-2);color:var(--text);margin-top:8px">${h(t('Use my agent via MCP instead'))}</button>
+    </div>
+    <button class="setup-ok" id="auth-start-btn" style="background:var(--raise-2);color:var(--text)">${h(t('Start sign-in'))}</button>
+    <button class="setup-ok" id="auth-check-btn">${h(t('I did it — check'))}</button>
+  </div>`;
+  ov.addEventListener('click', (e) => { if (e.target === ov) ov.remove(); });
+  document.body.appendChild(ov);
+  const note = ov.querySelector('#auth-guide-note'), btn = ov.querySelector('#auth-check-btn');
+  const mcpLink = ov.querySelector('#auth-mcp-link'), mcpBox = ov.querySelector('#auth-mcp-box');
+  const revealMcp = () => { if (mcpBox) mcpBox.style.display = 'block'; if (mcpLink) mcpLink.closest('p').style.display = 'none'; };
+  if (mcpLink) mcpLink.onclick = (e) => { e.preventDefault(); revealMcp(); };
+  const mcpBtn = ov.querySelector('#auth-mcp-btn');
+  mcpBtn.onclick = async () => {
+    mcpBtn.disabled = true;
+    try { await fetch('/api/settings', { method: 'POST', headers: { 'content-type': 'application/json', 'x-floorplan-token': S.token }, body: JSON.stringify({ useMcp: true }) }); } catch {}
+    ov.remove(); toast(t('MCP mode on — your agent answers via floorplan_ask')); setTimeout(() => location.reload(), 600);
+  };
+  const startBtn = ov.querySelector('#auth-start-btn');
+  if ((S.engine || S.want) === 'devincloud') startBtn.textContent = t('Open API keys page');
+  startBtn.onclick = async () => {
+    if ((S.engine || S.want) === 'devincloud') { openWindow('https://app.devin.ai/settings/api-keys'); return; }
+    startBtn.disabled = true; note.textContent = t('Signing you in — check your browser…');
+    try { const r = await fetch('/api/auth-start', { method: 'POST', headers: { 'content-type': 'application/json', 'x-floorplan-token': S.token }, body: '{}' }).then((x) => x.json());
+      note.textContent = r?.ok ? t('If a sign-in page opened, finish it, then press the button below.') : t('Could not start the sign-in — run the commands manually.');
+    } catch { note.textContent = t('Could not start the sign-in — run the commands manually.'); startBtn.disabled = false; }
+  };
+  btn.onclick = async () => {
+    btn.disabled = true; note.textContent = t('Checking…');
+    try {
+      const r = await fetch('/api/auth-check', { method: 'POST', headers: { 'content-type': 'application/json', 'x-floorplan-token': S.token }, body: '{}' }).then((x) => x.json());
+      if (r.loggedIn) { ov.remove(); toast(t('Signed in — retry your question')); setWarning(null); askInput.focus(); }
+      else { note.textContent = t('Still not signed in — follow the steps then check again.'); btn.disabled = false; const p = ov.querySelector('#auth-mcp-note'); if (p) p.style.display = 'block'; revealMcp(); }
+    } catch { note.textContent = t('Could not reach the map server'); btn.disabled = false; }
+  };
 }
 function setEngine(engine, label, warning) {
   askState.engine = engine;
+  currentEngineLabel = label || null;
   const tag = $('#ask-engine');
   tag.className = 'engine ' + (engine ? 'ok' : 'warn');
-  tag.innerHTML = `<i></i>${h(engine ? label : 'Unavailable')}${engine === 'app' ? `<button type="button" class="einfo" title="Install the Claude Code CLI for a better experience" aria-label="About the Claude Code CLI"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg></button>` : ''}`;
+  tag.innerHTML = `<i></i>${h(engine ? label : t('viewer.ask.unavailable'))}${engine === 'app' ? `<button type="button" class="einfo" title="${h(t('viewer.ask.cliTipTitle'))}" aria-label="${h(t('viewer.ask.cliTipAria'))}"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg></button>` : ''}`;
   tag.querySelector('.einfo')?.addEventListener('click', () => setWarning(warn.hidden || !warn.classList.contains('info') ? 'cli_tip' : null));
-  tag.title = engine === 'cli' ? `Answers come from ${AGENT.cli} on this computer, which can read the source` : engine === 'app' ? 'Answers come from Claude in the Claude app, using the map (not the source files)' : '';
+  tag.title = engine === 'cli' ? t('viewer.ask.cliTitle', { cli: AGENT.cli }) : engine === 'app' ? t('viewer.ask.appTitle') : '';
   askInput.disabled = !engine;
   askSend.disabled = !engine;
-  askInput.placeholder = engine ? `Ask anything about ${G.project.name}…` : 'Asking is unavailable';
+  askInput.placeholder = engine ? t('viewer.ask.placeholderProject', { name: G.project.name }) : t('viewer.ask.placeholderUnavailable');
   if (typeof renderChips === 'function' && askState.context) renderChips();
   setWarning(warning || null);
   addModeSwitch();
@@ -2050,7 +2408,7 @@ async function detectEngine() {
   const S = window.FLOORPLAN_SERVER;
   if (S) { S.cli ? setEngine('cli', AGENT.app + (S.model ? ' · ' + S.model : '')) : setEngine(null, null, 'cli_missing'); return; }
   if (window.claude?.use) {
-    setEngine(null, null); $('#ask-engine').innerHTML = '<i></i>connecting…';
+    setEngine(null, null); $('#ask-engine').innerHTML = `<i></i>${h(t('viewer.ask.connecting'))}`;
     let sample = null;
     try { sample = await window.claude.use('sample'); } catch {}
     const lim = sample ? await sample.limits().catch(() => null) : null;
@@ -2086,9 +2444,9 @@ function md(src) {
 function sheetShell(question, body) {
   sheet.hidden = false;
   sheet.innerHTML = `<div class="sh"><span class="q" title="${h(question)}">${h(question)}</span>
-    ${askState.last && state.container !== 'q:answer' ? '<button class="btn soft" data-act="board">Show answer board</button>' : ''}
-    ${state.container === 'q:answer' ? '<button class="btn soft" data-act="map">Back to map</button>' : ''}
-    <button class="btn icon" data-act="close" title="Close">${iconI('x')}</button></div><div class="sb">${body}</div>`;
+    ${askState.last && state.container !== 'q:answer' ? `<button class="btn soft" data-act="board">${h(t('viewer.ask.showAnswerBoard'))}</button>` : ''}
+    ${state.container === 'q:answer' ? `<button class="btn soft" data-act="map">${h(t('viewer.panel.backToMap'))}</button>` : ''}
+    <button class="btn icon" data-act="close" title="${h(t('viewer.close'))}">${iconI('x')}</button></div><div class="sb">${body}</div>`;
   sheet.querySelector('[data-act="close"]').onclick = () => { if (askState.busy) cancelAsk(); sheet.hidden = true; if (state.container === 'q:answer') go('root'); else fit(true); };
   sheet.querySelector('[data-act="map"]')?.addEventListener('click', () => go('root'));
   sheet.querySelector('[data-act="board"]')?.addEventListener('click', () => go('q:answer'));
@@ -2109,7 +2467,7 @@ function showProgress(question, lines) {
 function renderAnswer(a) {
   const steps = a.steps?.length >= 2;
   sheetShell(a.question, `${md(a.answer)}
-    <div class="sheet-actions">${steps ? `<button class="btn soft" data-act="steps">${iconI('right')}Walk through ${a.steps.length} steps</button>` : ''}</div>
+    <div class="sheet-actions">${steps ? `<button class="btn soft" data-act="steps">${iconI('right')}${h(t('viewer.ask.walkThrough', { count: a.steps.length }))}</button>` : ''}</div>
     ${a.followups?.length ? `<div class="followups">${a.followups.slice(0, 3).map((f) => `<button data-follow="${hk(f)}">${h(f)}</button>`).join('')}</div>` : ''}`);
 }
 function showAnswer(raw, question) {
@@ -2117,7 +2475,7 @@ function showAnswer(raw, question) {
   const items = clean(raw.items);
   const steps = clean(raw.steps);
   for (const s of steps) if (!items.some((x) => x.id === s.id)) items.push({ id: s.id, note: s.note });
-  const a = { title: String(raw.title || 'Answer'), answer: String(raw.answer || ''), items: items.slice(0, 18), steps, followups: (raw.followups || []).map(String), question };
+  const a = { title: String(raw.title || t('viewer.answer')), answer: String(raw.answer || ''), items: items.slice(0, 18), steps, followups: (raw.followups || []).map(String), question };
   askState.last = a;
   if (a.items.length) { state.answer = a; go('q:answer', { force: true, after: () => renderAnswer(a) }); }
   else renderAnswer(a);
@@ -2126,14 +2484,20 @@ function showFailure(question, code, message, partial) {
   if (code === 'not_logged_in' || code === 'not_granted') setWarning(code);
   if (code === 'not_granted' || code === 'sampling_disabled') setEngine(null, null, code === 'not_granted' ? 'not_granted' : 'app_unavailable');
   if (code === 'cancelled') { sheet.hidden = true; return; }
-  const copy = { rate_limited: `${AGENT.name} is busy or you have hit a usage limit. Try again in a bit.`, not_logged_in: `${Cap(AGENT.cli)} needs you to sign in first.`, cli_missing: `${Cap(AGENT.cli)} not found.`, invalid_json: `${AGENT.name}'s answer couldn't be read as a map view. Try rephrasing.`, session_expired: `Your ${AGENT.name} session expired. Sign in again.` }[code];
-  sheetShell(question, `<p class="err">${h(copy || message || 'Something went wrong.')}</p>${partial ? md(partial) : ''}${code === 'cli_error' && message ? `<p style="font-family:var(--mono);font-size:11px;color:var(--text-3)">${h(message.slice(0, 400))}</p>` : ''}`);
+  const copy = {
+    rate_limited: t('viewer.ask.errRateLimited', { agent: AGENT.name }),
+    not_logged_in: t('viewer.ask.errNotLoggedIn', { cli: Cap(AGENT.cli) }),
+    cli_missing: t('viewer.ask.errCliMissing', { cli: Cap(AGENT.cli) }),
+    invalid_json: t('viewer.ask.errInvalidJson', { agent: AGENT.name }),
+    session_expired: t('viewer.ask.errSessionExpired', { agent: AGENT.name }),
+  }[code];
+  sheetShell(question, `<p class="err">${h(copy || message || t('viewer.ask.errGeneric'))}</p>${partial ? md(partial) : ''}${code === 'cli_error' && message ? `<p style="font-family:var(--mono);font-size:11px;color:var(--text-3)">${h(message.slice(0, 400))}</p>` : ''}`);
 }
 function setBusy(b) {
   askState.busy = b;
   askSend.classList.toggle('stop', b);
   askSend.innerHTML = b ? `<svg class="i" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2"/></svg>` : `<svg class="i" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg>`;
-  askSend.title = b ? 'Stop' : 'Ask';
+  askSend.title = b ? t('viewer.ask.stop') : askState.mode === 'change' ? t('viewer.ask.makeChange') : t('viewer.ask.ask');
 }
 function cancelAsk() {
   askState.ctl?.abort();
@@ -2150,29 +2514,32 @@ const canChange = () => PLAN && askState.engine === 'cli' && window.FLOORPLAN_SE
 function setAskMode(m) {
   askState.mode = canChange() && m === 'change' ? 'change' : 'ask';
   $('#ask-mode')?.querySelectorAll('button').forEach((b) => { b.classList.toggle('on', b.dataset.m === askState.mode); b.setAttribute('aria-pressed', String(b.dataset.m === askState.mode)); });
-  if (askState.engine) askInput.placeholder = askState.mode === 'change' ? 'Ask for a change, e.g. “also plan out refunds”…' : `Ask anything about ${G.project.name}…`;
-  askSend.title = askState.busy ? 'Stop' : askState.mode === 'change' ? 'Make this change' : 'Ask';
+  if (askState.engine) askInput.placeholder = askState.mode === 'change' ? t('viewer.ask.placeholderChange') : t('viewer.ask.placeholderProject', { name: G.project.name });
+  askSend.title = askState.busy ? t('viewer.ask.stop') : askState.mode === 'change' ? t('viewer.ask.makeChange') : t('viewer.ask.ask');
 }
 function addModeSwitch() {
-  if (!canChange() || $('#ask-mode')) return;
-  const sw = document.createElement('span');
-  sw.id = 'ask-mode';
-  sw.innerHTML = '<button type="button" data-m="ask" title="Ask a question about the plan">Ask</button><button type="button" data-m="change" title="Ask for a change, addition or removal, and the map is redrawn">Change</button>';
+  if (!canChange()) return;
+  let sw = $('#ask-mode');
+  if (!sw) {
+    sw = document.createElement('span');
+    sw.id = 'ask-mode';
+    $('#ask-form').prepend(sw);
+  }
+  sw.innerHTML = `<button type="button" data-m="ask" title="${h(t('viewer.ask.modeAskTitle'))}">${h(t('viewer.ask.modeAsk'))}</button><button type="button" data-m="change" title="${h(t('viewer.ask.modeChangeTitle'))}">${h(t('viewer.ask.modeChange'))}</button>`;
   sw.querySelectorAll('button').forEach((b) => b.onclick = () => { setAskMode(b.dataset.m); askInput.focus(); });
-  $('#ask-form').prepend(sw);
-  setAskMode('ask');
+  setAskMode(askState.mode || 'ask');
 }
 const stash = { get: () => { try { return JSON.parse(sessionStorage.getItem(CHANGE_KEY) || 'null'); } catch { return null; } }, set: (v) => { try { v ? sessionStorage.setItem(CHANGE_KEY, JSON.stringify(v)) : sessionStorage.removeItem(CHANGE_KEY); } catch {} } };
 async function requestChange(question) {
   setBusy(true);
   askState.ctl = new AbortController();
-  const lines = ['Reading the plan…'];
-  const progress = (t) => { lines.push(t); showProgress(question, lines.slice(-6)); };
+  const lines = [t('viewer.ask.readingPlan')];
+  const progress = (tx) => { lines.push(tx); showProgress(question, lines.slice(-6)); };
   showProgress(question, lines);
   try {
     const r = await askViaCli(question, progress, 'change');
     stash.set({ question, title: r.title, summary: r.summary, followups: r.followups || [], undo: r.undo, at: Date.now() });
-    progress('Redrawing the map');
+    progress(t('viewer.ask.redrawingMap'));
     setTimeout(() => location.reload(), 4000); // in case the reload notice doesn't arrive
   } catch (e) {
     if (e?.name === 'AbortError') showFailure(question, 'cancelled');
@@ -2185,18 +2552,18 @@ function showChangeResult() {
   const c = stash.get();
   stash.set(null);
   if (!c) return;
-  if (c.undone) { toast('Change undone'); return; }
+  if (c.undone) { toast(t('viewer.ask.changeUndone')); return; }
   if (Date.now() - c.at > 120000) return;
   const items = (G.recent?.items || []).filter((x) => parentOf.has(x.id)).map((x) => ({ id: x.id, note: x.note }));
   closeSheet(); // a card in the link opens the details sheet on a phone, and it would sit on top of this summary
-  sheetShell(c.question, `<p><strong>${h(c.title || 'Plan updated')}</strong></p>${md(c.summary)}
-    <div class="sheet-actions">${items.length ? `<button class="btn soft" data-cr="show">${iconI('search')}Show ${plural(items.length, 'change')}</button>` : ''}<button class="btn soft" data-cr="undo">${iconI('left')}Undo</button></div>
+  sheetShell(c.question, `<p><strong>${h(c.title || t('viewer.ask.planUpdated'))}</strong></p>${md(c.summary)}
+    <div class="sheet-actions">${items.length ? `<button class="btn soft" data-cr="show">${iconI('search')}${h(t('viewer.ask.showChanges', { changes: plural(items.length, 'change') }))}</button>` : ''}<button class="btn soft" data-cr="undo">${iconI('left')}${h(t('viewer.ask.undo'))}</button></div>
     ${c.followups?.length ? `<div class="followups">${c.followups.slice(0, 3).map((f) => `<button data-cf="${hk(f)}">${h(f)}</button>`).join('')}</div>` : ''}`);
-  sheet.querySelector('[data-cr="show"]')?.addEventListener('click', () => showBoard({ title: c.title || 'What changed', question: c.question, items }));
+  sheet.querySelector('[data-cr="show"]')?.addEventListener('click', () => showBoard({ title: c.title || t('viewer.ask.whatChanged'), question: c.question, items, ...(!c.title ? { localize: () => ({ title: t('viewer.ask.whatChanged') }) } : {}) }));
   sheet.querySelector('[data-cr="undo"]').addEventListener('click', async (ev) => {
     ev.currentTarget.disabled = true;
-    const r = await fetch('/api/plan/undo', { method: 'POST', headers: { 'x-floorplan-token': window.FLOORPLAN_SERVER.token } }).then((x) => x.json()).catch(() => ({ ok: false, error: 'Could not reach the map server.' }));
-    if (!r.ok) { toast(r.error || 'Couldn’t undo'); ev.currentTarget.disabled = false; return; }
+    const r = await fetch('/api/plan/undo', { method: 'POST', headers: { 'x-floorplan-token': window.FLOORPLAN_SERVER.token } }).then((x) => x.json()).catch(() => ({ ok: false, error: t('viewer.ask.couldNotReachServer') }));
+    if (!r.ok) { const msg = r.errorCode ? t('server.' + r.errorCode) : ''; toast((msg && msg !== 'server.' + r.errorCode ? msg : r.error) || t('viewer.ask.couldNotUndo')); ev.currentTarget.disabled = false; return; }
     stash.set({ undone: true, at: Date.now() });
     setTimeout(() => location.reload(), 4000);
   });
@@ -2209,7 +2576,7 @@ async function askViaCli(question, progress, mode = 'ask') {
     headers: { 'content-type': 'application/json', 'x-floorplan-token': window.FLOORPLAN_SERVER.token },
     body: JSON.stringify({ question, mode, session: mode === 'ask' ? askState.session : undefined }),
   });
-  if (!res.ok || !res.body) throw { code: 'cli_error', message: `Server returned ${res.status}` };
+  if (!res.ok || !res.body) throw { code: 'cli_error', message: t('viewer.ask.errServerStatus', { status: res.status }) };
   const reader = res.body.getReader(), dec = new TextDecoder();
   let buf = '', answer = null;
   for (;;) {
@@ -2225,7 +2592,7 @@ async function askViaCli(question, progress, mode = 'ask') {
       else if (ev === 'failure') throw data;
     }
   }
-  if (!answer) throw { code: 'cli_error', message: 'The CLI ended without an answer.' };
+  if (!answer) throw { code: 'cli_error', message: t('viewer.ask.errCliNoAnswer') };
   return answer;
 }
 
@@ -2234,13 +2601,13 @@ async function askViaApp(question, progress, mode = 'ask') {
   const tools = [
     { name: 'find_items', description: 'Search the map by words. Returns up to 15 items {id, type, name, description, path}. kind optionally limits results to module, file, endpoint or symbol.',
       inputSchema: { type: 'object', properties: { query: { type: 'string' }, kind: { type: 'string', enum: ['module', 'file', 'endpoint', 'symbol'] } }, required: ['query'] },
-      execute: ({ query, kind }) => { progress(`Searching the map for "${query}"`); return clip(Q.find(String(query), kind ? String(kind) : undefined)); } },
+      execute: ({ query, kind }) => { progress(t('viewer.ask.progSearching', { query })); return clip(Q.find(String(query), kind ? String(kind) : undefined)); } },
     { name: 'get_item', description: "Details of one map item by id: its description, parent module, children/files, endpoints, exports, and what it depends on and is used by (with ids).",
       inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
-      execute: ({ id }) => { const b = Q.brief(String(id)); progress(`Looking at ${b ? b.name : id}`); return clip(Q.show(String(id))); } },
+      execute: ({ id }) => { const b = Q.brief(String(id)); progress(t('viewer.ask.progLookingAt', { name: b ? b.name : id })); return clip(Q.show(String(id))); } },
     { name: 'dependency_path', description: 'Shortest chain of imports/HTTP calls from anything inside one item to anything inside another. Returns hops with ids.',
       inputSchema: { type: 'object', properties: { from: { type: 'string' }, to: { type: 'string' } }, required: ['from', 'to'] },
-      execute: ({ from, to }) => { progress('Tracing a dependency path'); return clip(Q.path(String(from), String(to))); } },
+      execute: ({ from, to }) => { progress(t('viewer.ask.progTracing')); return clip(Q.path(String(from), String(to))); } },
   ];
   const flow = mode === 'flow';
   const rules = `${flow ? floorplanFlowInstructions(G, 'app') : floorplanAskInstructions(G, 'app')}\nThe JSON must match this schema:\n${JSON.stringify(flow ? FLOORPLAN_FLOW_SCHEMA : FLOORPLAN_ANSWER_SCHEMA)}\n\nMap overview:\n${clip(Q.overview())}`;
@@ -2261,9 +2628,9 @@ function addAskContext(id) {
 }
 function renderChips() {
   const box = $('#ask-chips');
-  box.innerHTML = askState.context.map((id) => { const i = info(id); return `<span class="chip" title="${h(i.path || '')}"><span class="ico" style="--c:${colorOf(i)}">${icon(iconKey(i))}</span><span>${h(i.name)}</span><button type="button" data-rm="${hk(id)}" aria-label="Remove">${iconI('x')}</button></span>`; }).join('');
+  box.innerHTML = askState.context.map((id) => { const i = info(id); return `<span class="chip" title="${h(i.path || '')}"><span class="ico" style="--c:${colorOf(i)}">${icon(iconKey(i))}</span><span>${h(i.name)}</span><button type="button" data-rm="${hk(id)}" aria-label="${h(t('viewer.ask.remove'))}">${iconI('x')}</button></span>`; }).join('');
   box.querySelectorAll('[data-rm]').forEach((b) => b.onclick = () => { askState.context = askState.context.filter((x) => x !== b.dataset.rm); renderChips(); askInput.focus(); });
-  askInput.placeholder = !askState.engine ? 'Asking is unavailable' : askState.mode === 'change' ? (askState.context.length ? 'What should change here?' : 'Ask for a change, e.g. “also plan out refunds”…') : askState.context.length ? 'Ask about this…' : `Ask anything about ${G.project.name}…`;
+  askInput.placeholder = !askState.engine ? t('viewer.ask.placeholderUnavailable') : askState.mode === 'change' ? (askState.context.length ? t('viewer.ask.placeholderChangeHere') : t('viewer.ask.placeholderChange')) : askState.context.length ? t('viewer.ask.placeholderAboutThis') : t('viewer.ask.placeholderProject', { name: G.project.name });
   askSend.disabled = !askState.engine;
 }
 askInput.addEventListener('keydown', (ev) => { if (ev.key === 'Backspace' && !askInput.value && askState.context.length) { askState.context.pop(); renderChips(); } });
@@ -2272,7 +2639,7 @@ async function submitAsk() {
   if (askState.busy) { cancelAsk(); return; }
   const ctxIds = askState.context.slice();
   let question = askInput.value.trim();
-  if (!question && ctxIds.length) question = ctxIds.length === 1 ? `What is ${info(ctxIds[0]).name} and how does it fit in?` : `How do ${ctxIds.map((id) => info(id).name).join(' and ')} relate?`;
+  if (!question && ctxIds.length) question = ctxIds.length === 1 ? t('viewer.ask.defaultSingleQuestion', { name: info(ctxIds[0]).name }) : t('viewer.ask.defaultMultiQuestion', { names: ctxIds.map((id) => info(id).name).join(` ${t('viewer.ask.and')} `) });
   if (!question || !askState.engine) return;
   askInput.value = '';
   askState.context = []; renderChips();
@@ -2282,7 +2649,7 @@ async function submitAsk() {
   if (ctxIds.length) question += `\n\nFocus on these map items: ${ctxIds.map((id) => `${id} (${info(id).name})`).join(', ')}.`;
   setBusy(true);
   askState.ctl = new AbortController();
-  const lines = ['Thinking…'];
+  const lines = [t('viewer.ask.thinking')];
   const progress = (t) => { lines.push(t); showProgress(shown, lines.slice(-6)); };
   showProgress(shown, lines);
   try {
@@ -2301,26 +2668,34 @@ if (!EXPORTED) loadCustomFlows();
 
 // ======================= boot =======================
 $('#proj-name').textContent = revealHidden(G.project.name);
+let exportedTag = null, madeWithMade = null, madeWithFree = null;
+function renderExportedChrome() {
+  if (!EXPORTED || !exportedTag) return;
+  const at = new Date(EXPORTED.at);
+  exportedTag.textContent = isNaN(at) ? t('viewer.exported.copy') : t('viewer.exported.onDate', { date: I18N.date(at, { month: 'short', day: 'numeric', year: 'numeric' }) });
+  exportedTag.title = t('viewer.exported.title');
+  if (madeWithMade) madeWithMade.textContent = t('viewer.exported.madeWith');
+  if (madeWithFree) madeWithFree.textContent = t('viewer.exported.freeOpenSource');
+}
 if (EXPORTED) {
   document.body.classList.add('exported');
-  const at = new Date(EXPORTED.at);
-  const tag = document.createElement('span');
-  tag.className = 'xtag';
-  tag.textContent = isNaN(at) ? 'Exported copy' : `Exported ${at.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}`;
-  tag.title = 'A copy of this map to look around in. Asking questions needs Floorplan with Claude Code or Codex, in the codebase itself.';
-  $('#proj-name').after(tag);
+  exportedTag = document.createElement('span');
+  exportedTag.className = 'xtag';
+  $('#proj-name').after(exportedTag);
   // whoever receives a copy can find where it came from
   const made = document.createElement('a');
   made.id = 'madewith'; made.className = 'glass';
   made.href = 'https://github.com/haydenschmitty/floorplan'; made.target = '_blank'; made.rel = 'noopener';
+  madeWithMade = document.createElement('span');
   const logo = $('.brand .mark').cloneNode();
   logo.alt = '';
   const name = document.createElement('b'); name.textContent = 'Floorplan';
-  const free = document.createElement('span'); free.className = 'x'; free.textContent = '· free and open source';
-  made.append('Made with', logo, name, free);
+  madeWithFree = document.createElement('span'); madeWithFree.className = 'x';
+  made.append(madeWithMade, logo, name, madeWithFree);
   $('#stage').appendChild(made);
+  renderExportedChrome();
 }
-document.title = revealHidden(`${G.project.name} map`);
+document.title = revealHidden(t('viewer.mapTitle', { name: G.project.name }));
 // Links that open a new window. Where the browser keeps storage they work as they always have. Where it doesn't
 // (usually a sandboxed frame, which tends to block new windows too) they go through openWindow, which can tell
 // when a window was blocked and shows the address instead of nothing happening. Ctrl-, ⌘-, Shift- and
@@ -2372,7 +2747,7 @@ askBox.addEventListener('focusout', (ev) => { if (!askBox.contains(ev.relatedTar
 window.addEventListener('resize', foldContext); // whether there is more to read depends on the width
 // with nothing connected the input is switched off, so on a phone the bar itself takes keyboard focus to show the note
 const askForm = $('#ask-form');
-const askTab = () => { const on = isPhone() && askInput.disabled && !warn.hidden; if (on) { askForm.tabIndex = 0; askForm.setAttribute('aria-label', 'Ask bar: show why asking is unavailable'); } else { askForm.removeAttribute('tabindex'); askForm.removeAttribute('aria-label'); } };
+const askTab = () => { const on = isPhone() && askInput.disabled && !warn.hidden; if (on) { askForm.tabIndex = 0; askForm.setAttribute('aria-label', t('viewer.ask.askBarAria')); } else { askForm.removeAttribute('tabindex'); askForm.removeAttribute('aria-label'); } };
 new MutationObserver(askTab).observe(warn, { attributes: true, attributeFilter: ['hidden'] });
 new MutationObserver(askTab).observe(askInput, { attributes: true, attributeFilter: ['disabled'] });
 phoneQuery.addEventListener('change', askTab); askTab();
@@ -2380,7 +2755,7 @@ phoneQuery.addEventListener('change', askTab); askTab();
 let keyboardUser = false, sheetReturn = null;
 window.addEventListener('keydown', () => { keyboardUser = true; }, true);
 window.addEventListener('pointerdown', () => { keyboardUser = false; }, true);
-const sheetRole = () => { if (isPhone()) { panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-label', 'Details'); panel.tabIndex = -1; } else { panel.removeAttribute('role'); panel.removeAttribute('aria-label'); panel.removeAttribute('tabindex'); } };
+const sheetRole = () => { if (isPhone()) { panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-label', t('viewer.details')); panel.tabIndex = -1; } else { panel.removeAttribute('role'); panel.removeAttribute('aria-label'); panel.removeAttribute('tabindex'); } };
 phoneQuery.addEventListener('change', sheetRole); sheetRole();
 const setPanel = (on) => {
   const was = !document.body.classList.contains('no-panel'); document.body.classList.toggle('no-panel', !on); $('#btn-panel').setAttribute('aria-expanded', String(on));
@@ -2431,7 +2806,7 @@ function setTechnical(on) {
 }
 function showModal({ title = '', html = '', actions = [] } = {}) {
   const m = $('#modal'), box = m.querySelector('.box');
-  box.innerHTML = `<h2>${h(title)}</h2><div class="mb">${html}</div><div class="ma">${actions.map((a, i) => `<button class="btn ${a.primary ? 'primary' : 'soft'}" data-mi="${i}">${a.icon ? iconI(a.icon) : ''}${h(a.label)}</button>`).join('')}<button class="btn" data-close>Close</button></div>`;
+  box.innerHTML = `<h2>${h(title)}</h2><div class="mb">${html}</div><div class="ma">${actions.map((a, i) => `<button class="btn ${a.primary ? 'primary' : 'soft'}" data-mi="${i}">${a.icon ? iconI(a.icon) : ''}${h(a.label)}</button>`).join('')}<button class="btn" data-close>${h(t('viewer.close'))}</button></div>`;
   const close = () => m.classList.remove('open');
   box.querySelectorAll('[data-mi]').forEach((b) => b.onclick = () => { const a = actions[+b.dataset.mi]; if (a.onClick?.(close) !== false && !a.keepOpen) close(); });
   box.querySelector('[data-close]').onclick = close;
@@ -2440,15 +2815,25 @@ function showModal({ title = '', html = '', actions = [] } = {}) {
   return { close, el: box };
 }
 let toastTimer = null;
-function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), 2200); }
-function showBoard({ title, question = '', answer = '', items = [], steps = [], kind = '', icon: ic = '' }) {
+function toast(msg) { const tm = $('#toast'); tm.textContent = msg; tm.classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(() => tm.classList.remove('on'), 2200); }
+function showBoard({ title, question = '', answer = '', items = [], steps = [], kind = '', icon: ic = '', localize = null }) {
   const clean = (arr) => (arr || []).map((x) => typeof x === 'string' ? { id: x, note: '' } : x).filter((x) => x && Q.exists(String(x.id))).map((x) => ({ id: String(x.id), note: String(x.note || '') }));
-  const a = { title: title || 'Board', question, answer, items: clean(items).slice(0, 24), steps: clean(steps), followups: [], ...(kind ? { kind } : {}), ...(ic ? { icon: ic } : {}) };
-  if (!a.items.length) { toast('Nothing on the map matches that.'); return; }
+  const a = { title: title || t('viewer.board'), question, answer, items: clean(items).slice(0, 24), steps: clean(steps), followups: [], ...(kind ? { kind } : {}), ...(ic ? { icon: ic } : {}), ...(typeof localize === 'function' ? { localize } : {}) };
+  if (!a.items.length) { toast(t('viewer.ask.nothingMatches')); return; }
   state.answer = a; askState.last = a;
   go('q:answer', { force: true });
 }
-function playFlow({ title = 'Tour', description = '', steps = [], inPlace = false }) {
+function localizeBoard() {
+  const a = state.answer;
+  if (typeof a?.localize !== 'function') return;
+  const updated = a.localize();
+  for (const key of ['title', 'question', 'answer', 'kind']) if (Object.hasOwn(updated, key)) a[key] = String(updated[key] ?? '');
+  if (Array.isArray(updated.items)) {
+    const notes = new Map(updated.items.map((item) => [String(item.id), String(item.note || '')]));
+    for (const item of a.items) if (notes.has(item.id)) item.note = notes.get(item.id);
+  }
+}
+function playFlow({ title = t('viewer.tour'), description = '', steps = [], inPlace = false }) {
   const st = steps.map((s) => ({ ref: s.ref || s.id, note: s.note || '', title: s.title || '' })).filter((s) => Q.exists(s.ref) || s.ref === 'root');
   if (!st.length) return;
   state.flow = { f: { id: 'tmp-' + Date.now(), title, description, steps: st }, i: 0, inPlace };
@@ -2457,9 +2842,35 @@ function playFlow({ title = 'Tour', description = '', steps = [], inPlace = fals
 const ext = { sections: { overview: [], item: [] }, listeners: {} };
 const custom = { panel: null };
 function emit(event, data) { for (const fn of ext.listeners[event] || []) { try { fn(data); } catch (e) { console.error('floorplan extension', e); } } }
+function applyStaticI18n() {
+  document.querySelectorAll('[data-i18n]').forEach((el) => { el.textContent = t(el.dataset.i18n); });
+  document.querySelectorAll('[data-i18n-title]').forEach((el) => { el.title = t(el.dataset.i18nTitle); });
+  document.querySelectorAll('[data-i18n-placeholder]').forEach((el) => { el.placeholder = t(el.dataset.i18nPlaceholder); });
+  document.querySelectorAll('[data-i18n-aria]').forEach((el) => { el.setAttribute('aria-label', t(el.dataset.i18nAria)); });
+  document.title = revealHidden(t('viewer.mapTitle', { name: G.project.name }));
+  renderExportedChrome();
+  askTab();
+  sheetRole();
+  renderFlowMenu();
+  if (!EXPORTED) {
+    setEngine(askState.engine, currentEngineLabel, currentWarning);
+    if (askState.busy) setBusy(true);
+  }
+}
+window.addEventListener('floorplan-locale-change', () => {
+  applyStaticI18n();
+  localizeBoard();
+  if (state.layout) render({ keepTransform: true, after: renderPanel });
+  if (state.flow) flowStep();
+  emit('locale', I18N.get());
+});
+applyStaticI18n();
+
 window.Floorplan = Object.freeze({
   version: 1,
   graph: G, query: Q, state, agent: AGENT, exported: EXPORTED,
+  // localization
+  t, i18n: I18N, lang: () => LANG, locale: () => I18N.get(), setLocale: (c) => I18N.set(c), locales: () => I18N.available(),
   // model helpers
   info, chain, children: (id) => visibleKids(id), parentOf: (id) => parentOf.get(id), exists: (id) => Q.exists(id),
   files, nodes, routes, colorOf, iconKey,
@@ -2500,6 +2911,7 @@ window.Floorplan = Object.freeze({
   icons: P,
   technical, setTechnical,
   store,
+  t, lang: () => LANG,
   on(event, fn) { (ext.listeners[event] ||= []).push(fn); },
 });
 technicalFlag = !!store.get('technical', false);
@@ -2508,7 +2920,8 @@ const init = readHash();
 state.container = init.v; state.selected = init.s;
 if (init.s && isPhone()) { document.body.classList.remove('no-panel'); $('#btn-panel').setAttribute('aria-expanded', 'true'); } // a shared link to a box opens its details
 const fontsReady = document.fonts?.ready ? Promise.race([document.fonts.ready, new Promise((ok) => setTimeout(ok, 1500))]) : Promise.resolve();
-fontsReady.then(() => render({ after: () => { renderPanel(); emit('ready', {}); if (PLAN && window.FLOORPLAN_SERVER) showChangeResult(); } }));
+initLangEngineBar();
+fontsReady.then(() => render({ after: () => { renderPanel(); emit('ready', {}); translateDom(); if (PLAN && window.FLOORPLAN_SERVER) showChangeResult(); } }));
 })();
 </script>
 <!--__UI_EXTENSIONS__-->

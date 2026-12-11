@@ -321,6 +321,7 @@
           }
         },
         "audience": { "type": "string", "enum": ["everyone", "developers"] },
+        "language": { "type": "string", "enum": ["en", "pt-BR"] },
         "include": { "type": "array", "items": { "type": "string", "enum": ["code", "config", "docs"] } },
         "ignore": { "type": "array", "items": { "type": "string" } },
         "nodes": {

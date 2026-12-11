@@ -133,22 +133,39 @@ test('PHP that answers requests itself, with no endpoints the scan can see, make
 
 // ---------- the Health panel ----------
 
+const EN = JSON.parse(fs.readFileSync(path.join(SKILL, 'assets', 'locales', 'en.json'), 'utf8'));
+const PT = JSON.parse(fs.readFileSync(path.join(SKILL, 'assets', 'locales', 'pt-BR.json'), 'utf8'));
+function lookup(dict, key) {
+  let v = dict;
+  for (const p of key.split('.')) v = v?.[p];
+  return v;
+}
+function translate(dict, key, vars) {
+  let v = lookup(dict, key);
+  if (v && typeof v === 'object') v = Number(vars?.count ?? vars?.n) === 1 && 'one' in v ? v.one : v.other ?? v.one;
+  if (typeof v !== 'string') return key;
+  return vars ? v.replace(/\{(\w+)\}/g, (_, k) => (vars[k] ?? '')) : v;
+}
+
 /** Runs the Health panel's code against a stand-in for the viewer, and returns the list's HTML and the overview row's. */
-function panel(health) {
+function panel(health, locale = 'en') {
   const shown = [];
   const sections = {};
   let button;
+  const dict = locale === 'pt-BR' ? PT : EN;
   const el = () => ({ style: { setProperty() {} }, classList: { toggle() {} }, setAttribute() {}, appendChild() {}, remove() {}, querySelector: () => ({ innerHTML: '' }) });
   const h = (s) => String(s).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
   const SC = {
-    graph: { health, meta: { rootName: 'sample' } }, h, exported: false, agent: { name: 'Claude', app: 'Claude Code' },
+    graph: { health, meta: { rootName: 'sample' } }, h, t: (key, vars) => translate(dict, key, vars), exported: false, agent: { name: 'Claude', app: 'Claude Code' },
+    i18n: { raw: (key) => lookup(dict, key), date: (d, o) => d.toLocaleDateString(locale, o), num: (n) => Number(n).toLocaleString(locale) },
     store: { get: (k, d) => d, set() {} }, icons: {}, state: {},
-    icon: () => '', iconI: () => '', plural: (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`,
+    icon: () => '', iconI: () => '', technical: () => false, plural: (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`,
     addHeaderButton: (b) => { button = Object.assign(el(), b); return button; },
     addPanelSection: (where, fn) => { sections[where] = fn; },
     showPanel: (html) => shown.push(html), closePanel() {}, refreshPanel() {}, on() {},
   };
-  const context = { window: { Floorplan: SC }, document: { createElement: el, head: { appendChild() {} } }, fetch: () => Promise.reject(new Error('offline')) };
+  const T = (s, vars = {}) => String(s).replace(/\{(\w+)\}/g, (_, k) => String(vars[k] ?? ''));
+  const context = { window: { Floorplan: SC }, T, document: { createElement: el, head: { appendChild() {} } }, fetch: () => Promise.reject(new Error('offline')) };
   vm.runInNewContext(fs.readFileSync(path.join(SKILL, 'assets', 'ui', '20-health.js'), 'utf8'), context);
   button.onClick();
   return { list: shown.pop(), overview: sections.overview().html };
@@ -174,4 +191,21 @@ test('the Health panel lists what was checked, the gaps standing out, with file 
   const old = panel({ summary: { high: 0, medium: 0, low: 0 }, issues: [] });
   assert.doesNotMatch(old.list, /What was checked/);
   assert.match(old.list, /Nothing stood out\./);
+});
+
+test('Portuguese Health details translate generated secret kinds and database actions', () => {
+  const issues = [
+    { id: 'secret:config.js', kind: 'secret', severity: 'high', title: 'Secret', detail: 'English fallback', items: [], locations: [], i18n: {
+      title: 'health.issue.secret.titleOne', detail: 'health.issue.secret.detailOne',
+      params: { target: 'config.js', subject: 'config.js', kindText: { $lookup: 'health.issue.secret.kinds', value: 'a password' }, services: 'database', frontend: '' },
+    } },
+    { id: 'open-policy:repo', kind: 'database-rules', severity: 'medium', title: 'Policy', detail: 'English fallback', items: [], locations: [], i18n: {
+      title: 'health.issue.openPolicy.titleOne', detail: 'health.issue.openPolicy.detailOne',
+      params: { table: 'waitlist', policy: 'Anyone can join', signedOut: '', action: { $t: 'health.issue.openPolicy.action.insert', table: 'waitlist' } },
+    } },
+  ];
+  const { list } = panel({ summary: { high: 1, medium: 1, low: 0 }, issues, checked: [] }, 'pt-BR');
+  assert.match(list, /config\.js contém uma senha/);
+  assert.match(list, /adicione registros à tabela waitlist/);
+  assert.doesNotMatch(list, /English fallback|add rows to|a password/);
 });

@@ -156,6 +156,18 @@ const ignoreGlobs = globsAt(isStrArr(arch.ignore) ? arch.ignore : [], 'ignore');
 const AUDIENCES = ['everyone', 'developers'];
 if (arch.audience !== undefined && !AUDIENCES.includes(arch.audience)) err(`audience "${arch.audience}" must be one of ${AUDIENCES.join(', ')}${didYouMean(String(arch.audience), AUDIENCES)}`);
 const audience = AUDIENCES.includes(arch.audience) ? arch.audience : 'everyone';
+// language of the map's descriptions and default UI locale (auto-detected by the viewer if unset)
+const localesDir = path.join(SKILL_DIR, 'assets', 'locales');
+const locales = Object.fromEntries(
+  (fs.existsSync(localesDir) ? fs.readdirSync(localesDir).filter((n) => n.endsWith('.json')).sort() : [])
+    .map((n) => [n.replace(/\.json$/, ''), JSON.parse(fs.readFileSync(path.join(localesDir, n), 'utf8'))])
+);
+const LANGUAGES = Object.keys(locales);
+const wantLang = args.lang ?? arch.language;
+if (wantLang !== undefined && wantLang !== null && LANGUAGES.length && !LANGUAGES.includes(wantLang)) {
+  err(`language "${wantLang}" must be one of ${LANGUAGES.join(', ')}${didYouMean(String(wantLang), LANGUAGES)}`);
+}
+const language = LANGUAGES.includes(wantLang) ? wantLang : null;
 // the editor "Open in editor" opens: a preset's name or a link template (assets/page-safety.mjs); VS Code if unset
 const editor = editorTemplate(arch.editor);
 if (editor.error) err(`editor ${editor.error}`);
@@ -443,7 +455,8 @@ for (const f of included) {
 // Developer words in a part's label or summary, from the one list in lib/names.mjs. Only ever a warning:
 // whoever writes architecture.json can reword them, and a driver following workflow.json hands them back once.
 const plainItems = [];
-if (audience === 'everyone') {
+const checkPlain = audience === 'everyone' && (!language || language === 'en');
+if (checkPlain) {
   for (const n of nodes) {
     if (!n?.id) continue;
     const found = ['label', 'summary'].flatMap((field) => jargonIn(n[field], { frameworks: n.kind !== 'external', screens: ['ui', 'feature'].includes(n.kind) }).map((j) => ({ node: n.id, field, ...j })));
@@ -452,7 +465,7 @@ if (audience === 'everyone') {
     warn(`plain language: node "${n.id}" uses developer words: ${found.map((f) => `"${f.term}" in its ${f.field} (${f.say})`).join('; ')}. This map is for everyone, so reword them ("Jargon → plain" in references/writing-descriptions.md).`);
   }
 }
-const plainLanguage = { checked: audience === 'everyone', count: new Set(plainItems.map((i) => i.node)).size, items: plainItems };
+const plainLanguage = { checked: checkPlain, count: new Set(plainItems.map((i) => i.node)).size, items: plainItems };
 
 // ---------- parts that hold many files in folders of their own ----------
 // A part with no smaller parts and far more files than the 3-12 a card should show, when those files sit in
@@ -564,6 +577,7 @@ const graph = {
   meta: {
     generatedAt: new Date().toISOString(), scanAt: scan.generatedAt, rootName: scan.rootName, root: scan.root,
     audience, agent,
+    ...(language ? { language } : {}),
     ...(editor.template ? { editor: editor.template } : {}),
     ...(scan.blueprint ? { blueprint: { source: scan.blueprint.source, stack: scan.blueprint.stack, assumptions: scan.blueprint.assumptions } } : {}),
     repos: scan.repos.map(({ path: p, name, branch, head, remote }) => ({ path: p, name, branch, head, remote })),
@@ -639,6 +653,7 @@ const page = (g) => template
   .replace(/__FLOORPLAN_LOGO__/g, () => dataUri('logo.png'))
   .replace(/__FLOORPLAN_FAVICON__/g, () => dataUri('favicon.png'))
   .replace('<!--__UI_EXTENSIONS__-->', () => uiScripts)
+  .replace('/*__FLOORPLAN_LOCALES__*/null', () => scriptJson(locales))
   .replace('/*__FLOORPLAN_DATA__*/null', () => scriptJson(g));
 const uiDir = path.join(SKILL_DIR, 'assets', 'ui');
 const uiScripts = fs.existsSync(uiDir) ? fs.readdirSync(uiDir).filter((n) => n.endsWith('.js')).sort().map((n) => `<script>/* ui/${n} */\n${scriptCode(fs.readFileSync(path.join(uiDir, n), 'utf8'))}</script>`).join('\n') : '';

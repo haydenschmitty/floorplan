@@ -491,9 +491,9 @@ test('unattended mode leaves a map from before the rename (show-code/) where it 
 // ---------- a map that names no agent ----------
 /** The viewer's agent labels, as the built page works them out (run against a pretend window). */
 function agentLabels(html, { server, agent }) {
-  const code = /const AGENT_ID = [\s\S]*?signIn: 'Run <code>claude<\/code>[^\n]*\n/.exec(html)?.[0];
+  const code = /const AGENT_ID = [\s\S]*?get signIn\(\) \{ return t\('viewer\.ask\.signInClaude'\); \} \};\n/.exec(html)?.[0];
   assert.ok(code, 'the page works out its agent labels in one place (const AGENT_ID … const AGENT)');
-  return vm.runInNewContext(code + '\nAGENT', { window: { FLOORPLAN_SERVER: server }, G: { meta: { agent } } });
+  return vm.runInNewContext(code + '\nAGENT', { window: { FLOORPLAN_SERVER: server }, G: { meta: { agent } }, t: (k) => k });
 }
 
 test('a map made in unattended mode records agent "none", and its page names no agent', () => {
@@ -765,7 +765,7 @@ test('workflow.json handles every NEXT code refresh.mjs can print, and every sta
 test("workflow.json's answers keep their shape: the files a model writes are the ones existing drivers expect", () => {
   const S = WORKFLOW.schemas;
   assert.deepEqual(Object.keys(S).sort(), ['architecture', 'descriptions', 'recent_work']);
-  assert.deepEqual(Object.keys(S.architecture.properties).sort(), ['$schema', 'annotations', 'audience', 'edges', 'flows', 'ignore', 'include', 'nodes', 'project', 'tour']);
+  assert.deepEqual(Object.keys(S.architecture.properties).sort(), ['$schema', 'annotations', 'audience', 'edges', 'flows', 'ignore', 'include', 'language', 'nodes', 'project', 'tour']);
   assert.deepEqual(Object.keys(S.architecture.properties.nodes.items.properties).sort(), ['details', 'exclude', 'hosts', 'id', 'kind', 'label', 'packages', 'parent', 'paths', 'summary', 'tags']);
   for (const k of ['files', 'routes']) assert.deepEqual(S.descriptions.properties[k].additionalProperties, { type: 'object', required: ['name', 'description'], additionalProperties: false, properties: { name: { type: 'string', minLength: 1 }, description: { type: 'string', minLength: 1 }, review: { type: 'string' } } });
   assert.deepEqual(S.recent_work.properties.tasks.items.required, ['title', 'request', 'summary', 'items']);
