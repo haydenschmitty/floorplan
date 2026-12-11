@@ -1,8 +1,9 @@
 // The Python outline: methods, signatures, end lines, base classes, decorators and privacy for each def and
 // class (lib/py-outline.mjs), carried through the scan into graph.json as each symbol's sixth entry.
-import { test } from 'node:test';
+import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { lib } from './helpers.mjs';
+import path from 'node:path';
+import { makeProject, scanAndBuild, readJson, readGraph, cleanup, lib } from './helpers.mjs';
 
 const { pyOutline, pyLogicalLines } = await lib('py-outline.mjs');
 
@@ -93,4 +94,43 @@ test('type parameters, keyword-only bases and an unclosed bracket', () => {
   assert.deepEqual(box.bases, ['Generic[T]', 'Base']);
   assert.equal(box.sig, 'class Box[T](Generic[T], Base, **kw)');
   assert.equal(broken, undefined, 'a def whose brackets never close is left out rather than guessed');
+});
+
+const root = makeProject({
+  'app/store/__init__.py': STORE,
+  'app/store/intake.py': 'from ._base import Base\n\n\nclass IntakeMixin(Base):\n    def add_lead(self, phone):\n        """Adds a lead."""\n        return phone\n',
+  'app/store/outgoing.py': 'class OutgoingMixin:\n    def send(self, text, api_key="sk_live_' + 'abcdefghijklmnopqrstuvwx"):\n        pass\n',
+  'app/store/_base.py': 'class Base:\n    pass\n',
+  'app/main.py': 'from app.store import Store, token_hash\n\nstore = Store("x")\n',
+}, { arch: { project: { name: 'Shop' }, nodes: [{ id: 'app', label: 'App', kind: 'service', paths: ['app'] }] } });
+after(() => cleanup(root));
+
+test('graph.json carries the outline as a sixth entry on each symbol, and import lines on links', () => {
+  scanAndBuild(root);
+  const scan = readJson(path.join(root, 'floorplan', '.cache', 'scan.json'));
+  const g = readGraph(root);
+  assert.equal(g.version, '1.1');
+  const file = (p) => g.files.find((f) => f.p === p);
+  const store = file('app/store/__init__.py').s.find((s) => s[0] === 'Store');
+  assert.deepEqual(store.slice(0, 5), ['Store', 'class', 6, 0, 'Everything the app keeps.'], 'the first five entries are as before');
+  assert.equal(store[5].e, 30);
+  assert.deepEqual(store[5].b, ['IntakeMixin', 'OutgoingMixin']);
+  assert.deepEqual(store[5].m.map((m) => m[0]), ['__init__', 'ready', '_connect', 'Meta']);
+  const connect = store[5].m[2];
+  assert.equal(connect[4], 'Opens a connection.', 'methods get their docstrings');
+  assert.deepEqual([connect[5].a, connect[5].p, connect[5].e], [1, 1, 27]);
+  const add = file('app/store/intake.py').s[0][5].m[0];
+  assert.deepEqual([add[0], add[1], add[2], add[4], add[5].g], ['add_lead', 'method', 5, 'Adds a lead.', 'add_lead(self, phone)']);
+  const send = file('app/store/outgoing.py').s[0][5].m[0];
+  assert.doesNotMatch(send[5].g, /abcdefghijklmnop/, 'a key in a default value is masked');
+  assert.ok(file('app/store/_base.py').s[0].length === 6 && !file('app/store/_base.py').s[0][5].m, 'a class with no methods has no members');
+  // the board's symbol cards and the file's description fingerprint still see only top-level names
+  // (the line patterns still take a def at the start of a line inside a string for one, as before; the outline
+  // knows better and adds nothing to it)
+  const syms = scan.files.find((f) => f.path === 'app/store/__init__.py').symbols;
+  assert.deepEqual(syms.map((s) => s.name), ['Store', 'token_hash', 'not_a_function', 'NotAClass', 'one_liner']);
+  assert.deepEqual(syms.filter((s) => !s.sig).map((s) => s.name), ['not_a_function', 'NotAClass']);
+  const link = g.links.find((l) => l.a === 'f:app/main.py' && l.b === 'f:app/store/__init__.py');
+  assert.equal(link.line, 1);
+  assert.deepEqual(link.names.sort(), ['Store', 'token_hash']);
 });
