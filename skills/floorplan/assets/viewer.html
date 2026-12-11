@@ -2463,6 +2463,8 @@ window.Floorplan = Object.freeze({
   // model helpers
   info, chain, children: (id) => visibleKids(id), parentOf: (id) => parentOf.get(id), exists: (id) => Q.exists(id),
   files, nodes, routes, colorOf, iconKey,
+  // a link that opens a file at a line in the user's editor, or null where the map can't (an exported copy)
+  editorUrl: (p, line) => editorUrl(p, line),
   // html helpers
   h, hk, revealHidden, icon, iconI, fmt, plural, md,
   // navigation
