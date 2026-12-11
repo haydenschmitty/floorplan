@@ -33,7 +33,7 @@ skills/floorplan/
     lib/           extraction, import resolution, Nuxt auto-imports, route matching, Health, screens, which agent is running, helpers
   assets/
     viewer.html    the map (template the build fills in)
-    ui/            viewer extensions: Theme button, blueprints, glossary, Health, recent work, screens, tour, waitlist card
+    ui/            viewer extensions: Theme button, blueprints, glossary, Health, recent work, Architecture panel, screens, tour, waitlist card
     graph-query.js shared map lookups (viewer, query.mjs, Ask instructions)
     serve.mjs      copied into each project's floorplan/ folder; answers through Claude Code or Codex
     page-safety.mjs  the one way data and code go into a page's <script> blocks, and its Content-Security-Policy
@@ -81,6 +81,8 @@ The tests use Node's built-in test runner, so there's nothing to install (`npm t
 | File | What it checks |
 |---|---|
 | `parsing.test.mjs` | imports, endpoints, web requests and doc comments, per language and framework |
+| `architecture-panel.test.mjs` | the Architecture section of the details panel (its code run against a stand-in viewer): technical detail only, none on a blueprint, a file's outline and imports, a part's entry points, main classes counting inherited methods once and biggest functions, a class card's bases, and a map built before the outline |
+| `python-outline.test.mjs` | the Python outline: methods, signatures over several lines, end lines, base classes, decorators and privacy, defs inside strings left alone, and how they reach graph.json (each symbol's sixth entry, masked like docstrings) with import lines on links |
 | `aspnet.test.mjs` | ASP.NET Core: controller, conventional, inherited, minimal-API (including mappers called from another file) and SignalR endpoints, `using` and `global using` links between C# files, requests matched ignoring case and .NET test-project folders skipped (both for C# only, so other frameworks match exactly and keep their endpoints), and Health (who may call each endpoint, handlers and base classes in other files, app-wide policies per project, CORS, Stripe webhooks, connection-string passwords, each with look-alikes it must leave alone), and C# files built to make pattern matching slow |
 | `tsconfig-inheritance.test.mjs` | local configuration inheritance: arrays and single bases, alias links, relative paths, overrides, legacy baseUrl and cycles |
 | `helpers-lib.test.mjs` | globs, file types, command-line flags, fallback names |
@@ -144,6 +146,7 @@ Files in `skills/floorplan/assets/ui/` are inlined into every map, in name order
 - the graph and lookups;
 - navigation (`go`, `open`, `reveal`, `showBoard`, `playFlow`);
 - `addHeaderButton` and `addPanelSection('overview' | 'item', fn)`;
+- `editorUrl(path, line)`, a link that opens the file at that line in the user's editor, or null where the map can't (an exported copy);
 - `modal`, `toast`, `store` (settings for this browser; `store.persistent` is false when the browser won't keep them past this visit, and they're held in memory instead);
 - `copy(text)`, which resolves true only when the text was really copied and otherwise shows it to copy by hand, and `openWindow(url)`, which shows the address when the browser blocks a new window. Use these rather than `navigator.clipboard` or `window.open`, so the map behaves in a sandboxed frame too;
 - events (`on('ready' | 'render' | 'panel' | 'technical')`);
