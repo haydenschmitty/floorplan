@@ -189,6 +189,24 @@ export function createResolver(root, files) {
     return null;
   };
 
+  // SvelteKit's built-in `$lib` alias points at `<app>/src/lib`. SvelteKit writes it into the generated
+  // `.svelte-kit/tsconfig.json`, which isn't in the repo, so an app whose tsconfig extends that file (or
+  // `$app/tsconfig`) has no paths to read. Use the nearest package.json that depends on @sveltejs/kit.
+  const svelteKitCache = new Map();
+  const nearestSvelteKitApp = (dir) => {
+    if (svelteKitCache.has(dir)) return svelteKitCache.get(dir);
+    let app = null;
+    const pj = packageJsons.get(dir);
+    if (pj && ['dependencies', 'devDependencies', 'peerDependencies'].some((k) => pj[k]?.['@sveltejs/kit'])) app = dir;
+    else if (dir !== '.' && dir !== '') app = nearestSvelteKitApp(P.dirname(dir));
+    svelteKitCache.set(dir, app);
+    return app;
+  };
+  const resolveSvelteKitLib = (from, spec) => {
+    const app = nearestSvelteKitApp(P.dirname(from));
+    return app === null ? null : tryJsFile(P.join(app, 'src/lib', spec.slice('$lib'.length)));
+  };
+
   const resolveJs = (from, spec) => {
     if (spec.startsWith('.')) {
       const hit = tryJsFile(P.join(P.dirname(from), spec));
@@ -213,6 +231,10 @@ export function createResolver(root, files) {
         }
       }
       if (cfg.hasBaseUrl) { const hit = tryJsFile(P.join(cfg.baseDir, spec)); if (hit) return { file: hit }; }
+    }
+    if (spec === '$lib' || spec.startsWith('$lib/')) {
+      const hit = resolveSvelteKitLib(from, spec);
+      if (hit) return { file: hit };
     }
     const wf = wayfinder(from, mapped.length ? mapped : /^[@~#]\/(actions|routes|wayfinder)(\/|$)/.test(spec) ? [spec.slice(2)] : []);
     if (wf) return wf;
