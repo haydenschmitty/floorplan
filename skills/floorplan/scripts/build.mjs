@@ -21,6 +21,7 @@ import { detectAgent } from './lib/agent.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SKILL_DIR = path.resolve(HERE, '..');
+const GRAPH_VERSION = '1.1';
 const args = parseArgs(process.argv.slice(2));
 // what --json prints when the build can't get as far as its report: one error, in the usual shape
 const stopped = (msg) => ({ schema: 'floorplan/build-result@1', ok: false, errors: [msg], warnings: [], report: `✗ ${msg}` });
@@ -122,7 +123,10 @@ const scrubFields = (obj, keys, file, where) => {
 for (const f of scan.files || []) {
   if (scan.blueprint) scrubFields(f, ['name', 'desc', 'doc'], 'plan.json', `files["${f.path}"]`);
   else scrubFields(f, ['name', 'desc', 'doc'], f.path, 'comment');
-  if (Array.isArray(f.symbols)) for (const s of f.symbols) scrubFields(s, ['doc'], f.path, `${s.name}`);
+  // a symbol's docstring, and the signature, bases and decorators the Python outline read (a default value can
+  // hold a key), for it and for each of a class's methods
+  const scrubSym = (s, where) => { scrubFields(s, ['doc', 'sig', 'bases', 'decorators'], f.path, where); if (Array.isArray(s.members)) for (const m of s.members) scrubSym(m, `${where}.${m.name}`); };
+  if (Array.isArray(f.symbols)) for (const s of f.symbols) scrubSym(s, `${s.name}`);
 }
 for (const r of scan.routes || []) scrubFields(r, ['name', 'desc', 'doc', 'who', 'publicBecause'], r.file, `${r.method} ${r.path}`);
 if (scan.blueprint) scrubFields(scan.blueprint, ['source', 'stack', 'assumptions'], 'plan.json', '');
@@ -259,6 +263,7 @@ const addLink = (a, b, k, extra = {}) => {
   if (extra.label) { l.labels = l.labels || []; if (!l.labels.includes(extra.label) && l.labels.length < 40) l.labels.push(extra.label); }
   if (extra.inferred) l.inferred = true;
   if (extra.desc) l.desc = extra.desc;
+  if (extra.line && (!l.line || extra.line < l.line)) l.line = extra.line; // the first import line, in the importing file
   if (extra.route !== undefined) { l.calls = l.calls || []; if (l.calls.length < 80) l.calls.push([extra.route, extra.callLine || 0]); }
 };
 
@@ -267,7 +272,7 @@ const routeIdx = new Map();
 const routesIn = scan.routes.filter((r) => includedSet.has(r.file));
 routesIn.forEach((r, i) => routeIdx.set(`${r.file}|${r.method}|${r.path}`, i));
 
-for (const e of scan.edges) if (includedSet.has(e.from) && includedSet.has(e.to)) addLink(`f:${e.from}`, `f:${e.to}`, 'import', { w: e.count || 1, names: e.names });
+for (const e of scan.edges) if (includedSet.has(e.from) && includedSet.has(e.to)) addLink(`f:${e.from}`, `f:${e.to}`, 'import', { w: e.count || 1, names: e.names, line: e.line });
 for (const h of scan.http) if (includedSet.has(h.from) && includedSet.has(h.to)) addLink(`f:${h.from}`, `f:${h.to}`, 'http', { label: `${h.method} ${h.path}`, inferred: true, route: routeIdx.get(`${h.to}|${h.method}|${h.path}`), callLine: h.line });
 
 // externals: packages / hosts claimed by nodes
@@ -559,8 +564,27 @@ if (args.check) {
 }
 
 // ---------- write graph.json + index.html ----------
+// A symbol is [name, kind, line, default (1|0), doc], and, when the scan read more about it (the Python outline),
+// a sixth entry: { e: end line, g: signature, b: base classes, d: decorators, a: 1 if async, p: 1 if private,
+// m: members }, where members are rows of this same shape (a class's methods and nested classes).
+// Viewers that read only the first five entries are unaffected (graph schema 1.1, see GRAPH_VERSION).
+function symbolRow(s) {
+  const row = [s.name, s.kind, s.line, s.default ? 1 : 0, s.doc || ''];
+  const x = {};
+  if (s.end) x.e = s.end;
+  if (s.sig) x.g = s.sig;
+  if (s.bases?.length) x.b = s.bases;
+  if (s.decorators?.length) x.d = s.decorators;
+  if (s.async) x.a = 1;
+  if (s.private) x.p = 1;
+  if (s.members?.length) x.m = s.members.map(symbolRow);
+  if (Object.keys(x).length) row.push(x);
+  return row;
+}
 const graph = {
   schema: 'floorplan/graph@1',
+  // minor versions add optional fields only: 1.1 adds symbol details (symbolRow) and import lines on links
+  version: GRAPH_VERSION,
   meta: {
     generatedAt: new Date().toISOString(), scanAt: scan.generatedAt, rootName: scan.rootName, root: scan.root,
     audience, agent,
@@ -587,7 +611,7 @@ const graph = {
       ...(f.tooLarge ? { tooLarge: true } : {}),
       ...(d?.review ? { review: d.review } : {}),
       ...(f.h ? { h: f.h, sig: f.sig } : {}),
-      ...(f.symbols ? { s: f.symbols.map((s) => [s.name, s.kind, s.line, s.default ? 1 : 0, s.doc || '']) } : {}),
+      ...(f.symbols ? { s: f.symbols.map(symbolRow) } : {}),
       ...(notes.has(f.path) ? notes.get(f.path) : {}),
     };
   }),
