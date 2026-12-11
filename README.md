@@ -266,7 +266,7 @@ More in [Privacy and security](docs/privacy-and-security.md). Wondering whether 
 | [How it works](docs/how-it-works.md) | The pipeline, connection matching, refreshes |
 | [What's in your project](docs/project-files.md) | Every file Floorplan creates, and how to edit it |
 | [Privacy and security](docs/privacy-and-security.md) | What runs where, and what leaves your machine |
-| [Is it safe to install?](docs/is-it-safe.md) | No hooks, MCP servers, dependencies or downloads; every program it runs; checking your installed copy |
+| [Is it safe to install?](docs/is-it-safe.md) | No hooks, dependencies or downloads; optional local MCP and Devin Cloud features; every program it runs; checking your installed copy |
 | [Troubleshooting](docs/troubleshooting.md) | Common problems and fixes |
 | [Running without an agent session](docs/unattended.md) | In CI, in scripts or from your own tooling, with any model |
 | [Developing Floorplan](docs/development.md) | Repo layout, local installs, releases |
@@ -276,13 +276,13 @@ More in [Privacy and security](docs/privacy-and-security.md). Wondering whether 
 <details>
 <summary><b>Is it safe to install?</b></summary>
 
-Floorplan has no hooks, no MCP servers and no dependencies, downloads nothing, and never runs code from the internet. Its only outside request is the opt-in waitlist. A test checks all of that on every change, and every release lists a fingerprint of each file so you can confirm your installed copy is the real thing. Everything is in [Is it safe to install?](docs/is-it-safe.md).
+Floorplan has no hooks or dependencies, downloads nothing, and never runs code from the internet. An optional local MCP server must be registered manually. Its outbound requests are the opt-in waitlist and, if selected, the Devin Cloud API. A test checks these boundaries on every change, and every release lists a fingerprint of each file so you can confirm your installed copy is the real thing. Details are in [Is it safe to install?](docs/is-it-safe.md).
 </details>
 
 <details>
 <summary><b>Does my code leave my computer?</b></summary>
 
-Only the way Claude Code and Codex always work: the AI reads the files it needs to describe your app, through your own account. The map itself is a local file and its server only listens on your machine. If you choose to open the map in the Claude app instead, Claude uploads the map (names, descriptions and structure, not your source code) to your private claude.ai account, and asks first. The one thing Floorplan itself ever sends is your email, and only if you sign up for the [Floorplan Cloud waitlist](docs/privacy-and-security.md#floorplan-cloud-waitlist).
+Claude Code, Codex and Devin CLI use their own accounts to answer questions. The map itself is a local file and its server only listens on your machine. If you choose to open the map in the Claude app, Claude uploads the map (names, descriptions and structure, not your source code) to your private claude.ai account, and asks first. Floorplan sends your email only if you join the [Floorplan Cloud waitlist](docs/privacy-and-security.md#floorplan-cloud-waitlist). If you select Devin Cloud and ask a question, it sends the question and a bounded map digest to Devin; see [Privacy and security](docs/privacy-and-security.md).
 </details>
 
 <details>

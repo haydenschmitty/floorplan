@@ -15,7 +15,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { spawn, execFileSync } from 'node:child_process';
+import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 // written next to this file by the build: how data goes into the page, and the page's Content-Security-Policy
 import { scriptJson, withPolicy, editorTemplate } from './page-safety.mjs';
@@ -155,9 +155,34 @@ function codexApp() {
 // run one request (run, below), and whether its answers are held to a schema (structured). Changing a
 // blueprint from the map needs that, so Change is offered only with a structured engine. schemaFile: the
 // CLI reads its schema from a file rather than the command line.
+const settingsFile = path.join(process.env.HOME || process.env.USERPROFILE || here, '.floorplan', 'settings.json');
+// DEVIN_API_KEY for the "Devin Cloud API" engine: env var, or a .env in the project (or ~/.floorplan/.env).
+const envFile = path.join(root, '.env');
+const readEnvKey = (f) => { try { return fs.readFileSync(f, 'utf8').match(/^\s*DEVIN_API_KEY\s*=\s*(.+?)\s*$/m)?.[1]?.trim().replace(/^["']|["']$/g, '') || null; } catch { return null; } };
+const hasDevinKey = () => {
+  if (process.env.DEVIN_API_KEY || readEnvKey(envFile) || readEnvKey(path.join(HOME, '.floorplan', '.env'))) return true;
+  let d = root;
+  for (let i = 0; i < 4; i++) { d = path.dirname(d); if (d === path.dirname(d)) break; if (readEnvKey(path.join(d, '.env'))) return true; }
+  return false;
+};
+const setEnvKey = (key) => {
+  if (!key || /[\r\n]/.test(key)) throw new Error('Invalid Devin API key');
+  const esc = key.replace(/"/g, '\\"');
+  let s = ''; try { s = fs.readFileSync(envFile, 'utf8'); } catch {}
+  s = /^\s*DEVIN_API_KEY\s*=/m.test(s) ? s.replace(/^\s*DEVIN_API_KEY\s*=.*$/m, `DEVIN_API_KEY="${esc}"`) : (s && !s.endsWith('\n') ? s + '\n' : s) + `DEVIN_API_KEY="${esc}"\n`;
+  fs.writeFileSync(envFile, s, { mode: 0o600 });
+  const ex = path.join(root, '.env.example');
+  if (!fs.existsSync(ex)) fs.writeFileSync(ex, '# Devin Cloud API key — get one at https://app.devin.ai/settings/api-keys\nDEVIN_API_KEY=\n');
+};
+const _readSettings = () => { try { return readJson(settingsFile); } catch { return {}; } };
+function _saveSettings(patch) {
+  try { fs.mkdirSync(path.dirname(settingsFile), { recursive: true }); fs.writeFileSync(settingsFile, JSON.stringify({ ..._readSettings(), ...patch }, null, 2) + '\n'); } catch {}
+}
+
 const ENGINES = {
   claude: {
-    name: 'Claude Code CLI', site: 'https://docs.claude.com/en/docs/claude-code', structured: true,
+    name: 'Claude Code CLI', site: 'https://docs.claude.com/en/docs/claude-code', structured: true, scope: 'local',
+    models: [{ id: 'sonnet', label: 'Sonnet' }, { id: 'opus', label: 'Opus' }, { id: 'haiku', label: 'Haiku' }], defaultModel: 'sonnet',
     find: () => resolveCli(given('claude') || [
       ...which('claude'),
       path.join(HOME, '.local', 'bin', process.platform === 'win32' ? 'claude.exe' : 'claude'),
@@ -166,19 +191,47 @@ const ENGINES = {
     run: claudeRun,
   },
   codex: {
-    name: 'Codex', site: 'https://developers.openai.com/codex', structured: true, schemaFile: true,
+    name: 'Codex', site: 'https://developers.openai.com/codex', structured: true, schemaFile: true, scope: 'local',
+    models: [{ id: 'gpt-5.2-codex', label: 'GPT-5.2 Codex' }, { id: 'gpt-5.1-codex-mini', label: 'GPT-5.1 Codex mini' }], defaultModel: 'gpt-5.2-codex',
     find: () => resolveCli(given('codex') || [...which('codex'), ...codexApp()], ['@openai', 'codex', 'bin', 'codex.js']),
     run: codexRun,
+  },
+  devin: {
+    name: 'Devin', site: 'https://devin.ai', structured: true, scope: 'local',
+    // swe-2-* run on this machine: free until 2027-01-01, no cloud credits used
+    models: [{ id: 'swe-2-medium', label: 'SWE-2 Medium', free: true }, { id: 'swe-2-high', label: 'SWE-2 High', free: true }, { id: 'swe-2-max', label: 'SWE-2 Max', free: true }, { id: 'swe-2', label: 'SWE-2', free: true }],
+    defaultModel: 'swe-2-medium',
+    find: () => resolveCli(given('devin') || [
+      process.env.DEVIN_CLI || '',
+      ...which('devin'),
+      path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Devin', 'resources', 'app', 'extensions', 'windsurf', 'devin', 'bin', process.platform === 'win32' ? 'devin.exe' : 'devin'),
+    ]),
+    run: devinRun, authCheck: ['auth', 'status'], authOpen: ['auth', 'login'],
+  },
+  devincloud: {
+    name: 'Devin Cloud API', site: 'https://app.devin.ai/settings/api-keys', structured: true, scope: 'cloud',
+    // cloud sessions consume plan credits; cheapest first
+    models: [{ id: 'swe-1-6-fast', label: 'SWE 1.6 Fast' }, { id: 'swe', label: 'SWE (latest)' }, { id: 'fusion', label: 'Fusion' }, { id: 'sonnet', label: 'Claude Sonnet' }, { id: 'opus', label: 'Claude Opus' }, { id: 'gpt', label: 'GPT' }, { id: 'codex', label: 'Codex' }, { id: 'gemini', label: 'Gemini' }],
+    defaultModel: 'swe-1-6-fast',
+    // No CLI needed: talks to api.devin.ai with DEVIN_API_KEY (env or a .env in the project).
+    // Each answer opens a real cloud session, so it consumes plan credits.
+    find: () => {
+      const helper = path.join(here, 'devin-api.mjs');
+      if (!fs.existsSync(helper)) return null;
+      return hasDevinKey() ? { cmd: process.execPath, args: [helper] } : null;
+    },
+    run: devinCloudRun,
   },
 };
 // --engine (or FLOORPLAN_ENGINE) decides; otherwise the agent that built the map, then the others in order
 const builtBy = (() => { try { return readJson(path.join(here, 'graph.json')).meta?.agent; } catch { return null; } })();
 const asked = opt('engine', process.env.FLOORPLAN_ENGINE);
 const isEngine = (k) => typeof k === 'string' && Object.hasOwn(ENGINES, k);
-const want = isEngine(asked) ? asked : isEngine(builtBy) ? builtBy : 'claude';
+const savedEngine = _readSettings().engine;
+let want = isEngine(asked) ? asked : isEngine(savedEngine) ? savedEngine : isEngine(builtBy) ? builtBy : 'claude';
 let engine = null, cli = null;
 for (const k of isEngine(asked) ? [asked] : [want, ...Object.keys(ENGINES).filter((k) => k !== want)]) { cli = ENGINES[k].find(); if (cli) { engine = k; break; } }
-const canChange = !engine || ENGINES[engine].structured;
+let canChange = !engine || ENGINES[engine].structured;
 // Started from inside a Claude Code or Codex session? Don't let the CLI think it's nested in it.
 function cliEnv() {
   const env = { ...process.env };
@@ -190,7 +243,28 @@ if (cli) { try { version = execFileSync(cli.cmd, [...cli.args, '--version'], { e
 
 // The page, the graph, and the instructions and answer schema (from query.mjs's inlined graph-query
 // code). Loaded at start and again whenever the map is rebuilt.
-const inject = `<script>window.FLOORPLAN_SERVER=${scriptJson({ token, cli: !!cli, engine, want, version, model: model || null, change: canChange, editor })};</script>`;
+const pickModel = (body = {}) => {
+  const selected = body.model || _readSettings().models?.[engine] || model || '';
+  return typeof selected === 'string' ? selected.slice(0, 120) : '';
+};
+function mapDigest() {
+  if (!G) return '';
+  const parts = [`Map of ${G.project?.name || 'project'}: ${G.project?.summary || ''}`];
+  for (const n of G.nodes || []) parts.push(`- ${n.label || n.id} (${n.kind}): ${n.summary || ''} [paths: ${(n.paths || []).join(', ')}]`);
+  for (const e of G.links || []) parts.push(`- ${e.a} -> ${e.b} (${e.k})`);
+  for (const r of (G.routes || []).slice(0, 200)) parts.push(`- route ${r.m || ''} ${r.p || ''}`);
+  return parts.join('\n').slice(0, 60000);
+}
+const inject = () => `<script>window.FLOORPLAN_SERVER=${scriptJson({
+  token, cli: !!cli, engine, want, version, model: pickModel(), change: canChange, editor,
+  useMcp: !!_readSettings().useMcp, devinKey: hasDevinKey(),
+  cliPath: cli ? [cli.cmd, ...(cli.args || [])].join(' ') : null,
+  lang: _readSettings().lang || 'en', configured: !!_readSettings().configured,
+  engines: Object.keys(ENGINES), engineNames: Object.fromEntries(Object.entries(ENGINES).map(([k, v]) => [k, v.name])),
+  engineScope: Object.fromEntries(Object.entries(ENGINES).map(([k, v]) => [k, v.scope || 'local'])),
+  engineModels: Object.fromEntries(Object.entries(ENGINES).map(([k, v]) => [k, v.models || []])),
+  savedModels: _readSettings().models || {},
+})};</script>`;
 let page, G, core, MODES;
 function load() {
   const html = fs.readFileSync(path.join(here, 'index.html'), 'utf8');
@@ -199,7 +273,7 @@ function load() {
   const c = new Function(`${coreSrc.replace(/^import .*$/gm, '')}; return { FLOORPLAN_ANSWER_SCHEMA, FLOORPLAN_FLOW_SCHEMA, FLOORPLAN_CHANGE_SCHEMA, floorplanAskInstructions, floorplanFlowInstructions, floorplanChangeInstructions, createGraphQuery };`)();
   c.q = c.createGraphQuery(g);
   // the served page's policy covers this script too, and lets the page talk to this server and nothing else
-  page = withPolicy(html.replace('</head>', inject + '</head>'), 'local');
+  page = withPolicy(html.replace('</head>', inject() + '</head>'), 'local');
   G = g; core = c;
   // kinds of request: a question (answer + board), a new guided flow, and for a blueprint, a change to the
   // plan. Codex reads its schema from a file.
@@ -244,10 +318,10 @@ const readFlows = () => { try { return readJson(flowsFile).flows || []; } catch 
 // never) is kept in ~/.floorplan/settings.json so every project's map remembers it.
 // FLOORPLAN_NO_PROMPTS=1 turns the question off.
 const WAITLIST_URL = process.env.FLOORPLAN_WAITLIST_URL || 'https://floorplan-waitlist-690500262396.us-central1.run.app/';
-const settingsFile = path.join(process.env.HOME || process.env.USERPROFILE || here, '.floorplan', 'settings.json');
-const readSettings = () => { try { return readJson(settingsFile); } catch { return {}; } };
+const readSettings = _readSettings;
+const saveSettings = _saveSettings;
 function saveCloud(cloud) {
-  try { fs.mkdirSync(path.dirname(settingsFile), { recursive: true }); fs.writeFileSync(settingsFile, JSON.stringify({ ...readSettings(), cloud }, null, 2) + '\n'); } catch {}
+  saveSettings({ cloud });
 }
 function cloudPrompt() {
   if (!WAITLIST_URL || /^(1|true|yes)$/i.test(process.env.FLOORPLAN_NO_PROMPTS || '')) return false;
@@ -341,7 +415,8 @@ function claudeRun(body, mode) {
     '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}',
     '--tools', 'Read,Grep,Glob,Bash', '--allowedTools', 'Bash(node floorplan/query.mjs:*)', 'Read', 'Grep', 'Glob'];
   if (body.session) args.push('--resume', String(body.session));
-  if (model) args.push('--model', model);
+  const m = pickModel(body);
+  if (m) args.push('--model', m);
   return {
     args, input: String(body.question || '').slice(0, 4000),
     onEvent(ev, out) {
@@ -362,7 +437,8 @@ function codexRun(body, mode) {
   const earlier = turns.length ? `\n\nEarlier in this conversation:\n${turns.map((t) => `Q: ${t.q}\nA: ${t.a}`).join('\n\n')}` : '';
   const args = [...cli.args, 'exec', '--json', '--sandbox', 'read-only', '--skip-git-repo-check', '--ephemeral',
     '--output-schema', mode.file, '-C', root];
-  if (model) args.push('--model', model);
+  const m = pickModel(body);
+  if (m) args.push('--model', m);
   args.push('-');
   let last = '', error = '';
   return {
@@ -379,6 +455,44 @@ function codexRun(body, mode) {
       }
     },
     lastError: () => error,
+  };
+}
+
+// Devin: `devin -p` answers in the same JSON schema, from this codebase. Plain-text output (no event
+// stream), so the whole reply is read on close. Follow-ups carry the last few Q/A like Codex does.
+const convosDevin = new Map();
+function devinRun(body, mode) {
+  const session = convosDevin.has(body.session) ? body.session : crypto.randomBytes(8).toString('hex');
+  const turns = convosDevin.get(session) || [];
+  const question = String(body.question || '').slice(0, 4000);
+  const earlier = turns.length ? `\n\nEarlier in this conversation:\n${turns.map((t) => `Q: ${t.q}\nA: ${t.a}`).join('\n\n')}` : '';
+  const prompt = `${mode.instructions}${earlier}\n\nThe question:\n${question}`;
+  const args = [...cli.args, '-p', prompt, '--model', pickModel(body) || 'swe-2-medium'];
+  return {
+    args, input: '', plain: true,
+    onDone(buf, out) {
+      const a = parseAnswer({ result: buf });
+      convosDevin.set(session, [...turns, { q: question.slice(0, 500), a: String(a.answer || '').slice(0, 1500) }].slice(-4));
+      out.answer({ ...a, session });
+    },
+  };
+}
+// Devin Cloud API: same schema flow as `devin -p`, but through api.devin.ai. The helper reads
+// the prompt on stdin, opens a cloud session, polls for the answer, prints it on stdout.
+function devinCloudRun(body, mode) {
+  const session = convosDevin.has(body.session) ? body.session : crypto.randomBytes(8).toString('hex');
+  const turns = convosDevin.get(session) || [];
+  const question = String(body.question || '').slice(0, 4000);
+  const earlier = turns.length ? `\n\nEarlier in this conversation:\n${turns.map((t) => `Q: ${t.q}\nA: ${t.a}`).join('\n\n')}` : '';
+  // the cloud session cannot read this machine: hand it the whole map digest instead
+  const prompt = `${mode.instructions}\n\n${mapDigest()}${earlier}\n\nThe question:\n${question}`;
+  return {
+    args: [...cli.args, pickModel(body) || ENGINES.devincloud.defaultModel], input: prompt, plain: true,
+    onDone(buf, out) {
+      const a = parseAnswer({ result: buf });
+      convosDevin.set(session, [...turns, { q: question.slice(0, 500), a: String(a.answer || '').slice(0, 1500) }].slice(-4));
+      out.answer({ ...a, session });
+    },
   };
 }
 const CLOSED = Symbol('closed'); // the browser went away mid-request
@@ -404,11 +518,12 @@ function runAgent(res, send, body) {
     hush();
     child.stdout.on('data', (d) => {
       buf += d;
+      if (run.plain) return;
       let nl;
       while ((nl = buf.indexOf('\n')) >= 0) {
         const line = buf.slice(0, nl).trim(); buf = buf.slice(nl + 1);
         if (!line) continue;
-        let ev; try { ev = JSON.parse(line); } catch { continue; }
+        let ev; try { ev = JSON.parse(line); } catch { if (run.plain) say(line.slice(0, 140)); continue; }
         run.onEvent(ev, out);
       }
     });
@@ -416,6 +531,11 @@ function runAgent(res, send, body) {
     child.on('error', (e) => out.fail(e.message));
     child.on('close', (code) => {
       running.delete(id);
+      if (run.plain) {
+        if (code === 0) { try { run.onDone(buf, out); } catch (e) { out.fail(e.message); } return; }
+        out.fail(run.lastError?.() || stderr.trim() || `${engine} exited with code ${code}`);
+        return;
+      }
       out.fail(run.lastError?.() || stderr.trim() || `${engine} exited with code ${code}`);
     });
     // the browser went away (closed tab, Stop): don't leave the CLI working. Note req 'close' fires as soon as
@@ -610,6 +730,82 @@ const server = http.createServer((req, res) => {
         });
         return;
       }
+    }
+    const json = (data) => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(data)); };
+    if (req.method === 'GET' && url.pathname === '/api/settings') {
+      const st = _readSettings();
+      return json({ lang: st.lang || 'en', engine: st.engine || null, configured: !!st.configured, devinKey: hasDevinKey(), engines: Object.keys(ENGINES), engineNames: Object.fromEntries(Object.entries(ENGINES).map(([k, v]) => [k, v.name])) });
+    }
+    if (req.method === 'POST' && url.pathname === '/api/auth-start') {
+      // Engine login is interactive; open the sign-in flow for the user.
+      if (!cli || engine === 'devincloud') return json({ ok: false, error: 'not a CLI engine' });
+      const steps = [];
+      for (const [cmd, note] of ENGINES[engine]?.authStart || []) {
+        try { const r = spawnSync(cli.cmd, [...cli.args, ...cmd], { encoding: 'utf8', timeout: 30000, windowsHide: true }); steps.push({ note, ok: r.status === 0 }); }
+        catch (e) { steps.push({ note, ok: false }); }
+      }
+      if (ENGINES[engine]?.authOpen) {
+        try {
+          // devin.exe opens the sign-in page in the user's browser itself — no cmd window needed
+          spawn(cli.cmd, [...cli.args, ...ENGINES[engine].authOpen], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+          steps.push({ note: 'opened', ok: true });
+        } catch { steps.push({ note: 'opened', ok: false }); }
+      }
+      return json({ ok: true, steps });
+    }
+    if (req.method === 'POST' && url.pathname === '/api/auth-check') {
+      // devin cloud needs a key, CLI engines need their own login
+      if (engine === 'devincloud') return json({ loggedIn: hasDevinKey(), engine });
+      if (!cli || !ENGINES[engine]?.authCheck) return json({ loggedIn: !!cli, engine });
+      try {
+        const r = spawnSync(cli.cmd, [...cli.args, ...ENGINES[engine].authCheck], { encoding: 'utf8', timeout: 15000, windowsHide: true });
+        const out = `${r.stdout || ''}\n${r.stderr || ''}`.trim();
+        const loggedIn = r.status === 0 && !/not logged in|not signed in|unauthori[sz]ed|401/i.test(out);
+        return json({ loggedIn, engine, detail: out.slice(0, 300) });
+      } catch (e) { return json({ loggedIn: false, engine, detail: String(e.message) }); }
+    }
+    if (req.method === 'POST' && (url.pathname === '/api/settings' || url.pathname === '/api/engine')) {
+      let raw = '';
+      req.on('data', (d) => { raw += d; if (raw.length > 20000) req.destroy(); });
+      req.on('end', () => {
+        let body = {}; try { body = JSON.parse(raw); } catch {}
+        if (url.pathname === '/api/settings') {
+          const st = {};
+          if (body.lang === 'en' || body.lang === 'fr') st.lang = body.lang;
+          if (body.configured === true) st.configured = true;
+          if (typeof body.useMcp === 'boolean') st.useMcp = body.useMcp;
+          if (typeof body.devinKey === 'string' && body.devinKey.trim()) {
+            try { setEnvKey(body.devinKey.trim()); }
+            catch { return json({ ok: false, error: 'Could not save the Devin API key' }); }
+          }
+          if (body.models && typeof body.models === 'object' && !Array.isArray(body.models))
+            st.models = { ..._readSettings().models, ...Object.fromEntries(Object.entries(body.models).filter(([k, v]) => isEngine(k) && typeof v === 'string' && v.length <= 120)) };
+          if (typeof body.engine === 'string' && isEngine(body.engine)) {
+            st.engine = body.engine;
+            want = body.engine;
+            const found = ENGINES[body.engine].find();
+            engine = found ? body.engine : null; cli = found; version = null;
+            if (found) { try { version = execFileSync(cli.cmd, [...cli.args, '--version'], { encoding: 'utf8', timeout: 15000, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true }).trim(); } catch {} }
+            canChange = !engine || ENGINES[engine].structured;
+          }
+          saveSettings(st);
+          load();
+          broadcast('reload');
+          return json({ ok: true });
+        }
+        const name = String(body.engine || '');
+        if (!isEngine(name)) return json({ ok: false, error: 'unknown engine' });
+        saveSettings({ engine: name });
+        want = name;
+        const found = ENGINES[name].find();
+        engine = found ? name : null; cli = found; version = null;
+        if (found) { try { version = execFileSync(cli.cmd, [...cli.args, '--version'], { encoding: 'utf8', timeout: 15000, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true }).trim(); } catch {} }
+        canChange = !engine || ENGINES[engine].structured;
+        load();
+        broadcast('reload');
+        json({ ok: true, engine: name, cli: !!found, version });
+      });
+      return;
     }
     if (req.method === 'POST' && url.pathname === '/api/plan/undo') {
       const r = changing ? { ok: false, error: 'A change is still being made.' } : undoChange();

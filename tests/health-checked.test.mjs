@@ -148,7 +148,8 @@ function panel(health) {
     addPanelSection: (where, fn) => { sections[where] = fn; },
     showPanel: (html) => shown.push(html), closePanel() {}, refreshPanel() {}, on() {},
   };
-  const context = { window: { Floorplan: SC }, document: { createElement: el, head: { appendChild() {} } }, fetch: () => Promise.reject(new Error('offline')) };
+  const T = (s, vars = {}) => String(s).replace(/\{(\w+)\}/g, (_, k) => String(vars[k] ?? ''));
+  const context = { window: { Floorplan: SC }, T, document: { createElement: el, head: { appendChild() {} } }, fetch: () => Promise.reject(new Error('offline')) };
   vm.runInNewContext(fs.readFileSync(path.join(SKILL, 'assets', 'ui', '20-health.js'), 'utf8'), context);
   button.onClick();
   return { list: shown.pop(), overview: sections.overview().html };

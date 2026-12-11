@@ -10,3 +10,4 @@ CLAUDE.local.md
 Thumbs.db
 *.log
 node_modules/
+.env
