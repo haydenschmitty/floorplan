@@ -2,6 +2,7 @@
 // Deliberately approximate: good enough to draw the map, cheap enough to run on any repo.
 import { forwardIndexOf, importStatements, callArgs } from './common.mjs';
 import { dataRoutes } from './route-tables.mjs';
+import { pyOutline } from './py-outline.mjs';
 
 import path from 'node:path';
 
@@ -751,6 +752,16 @@ function extractPy(src) {
   for (const m of all(/^(?:async[ \t]+)?def[ \t]+([A-Za-z]\w*)/gm, code)) symbols.push({ name: m[1], kind: 'function', line: at(m.index) });
   for (const m of all(/^class[ \t]+([A-Za-z]\w*)/gm, code)) symbols.push({ name: m[1], kind: 'class', line: at(m.index) });
   symbols.sort((a, b) => a.line - b.line);
+  // the outline (lib/py-outline.mjs) adds each one's end line, signature, bases, decorators and privacy, and a
+  // class's methods; a def or class the patterns above found inside a string has no outline entry and stays as it was
+  try {
+    const byLine = new Map(pyOutline(src).map((e) => [e.line, e]));
+    for (const s of symbols) {
+      const e = byLine.get(s.line);
+      if (!e || e.name !== s.name) continue;
+      for (const k of ['end', 'sig', 'bases', 'decorators', 'async', 'private', 'members']) if (e[k] !== undefined) s[k] = e[k];
+    }
+  } catch { /* the outline is extra: a file it can't read keeps its plain symbols */ }
 
   const routes = [];
   const routers = {};
@@ -2377,6 +2388,11 @@ function addDocs(src, lang, r) {
   for (const s of r.symbols || []) {
     const d = lang === 'python' ? pyDocAfter(lines, s.line - 1) : commentBefore(lines, s.line - 1, lang);
     if (d) s.doc = d;
+  }
+  // a Python class's methods get their docstrings too
+  if (lang === 'python') {
+    const memberDocs = (list) => { for (const m of list || []) { const d = pyDocAfter(lines, m.line - 1); if (d) m.doc = d; memberDocs(m.members); } };
+    for (const s of r.symbols || []) memberDocs(s.members);
   }
   // A route's handler is the first declaration after it (decorator-style frameworks).
   // (a Firebase function's export isn't the handler of the Express routes above it)
