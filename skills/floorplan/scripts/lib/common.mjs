@@ -260,27 +260,30 @@ export function discover(root, { includeWorktrees = false, maxLooseFiles = 5000 
   const repos = [];
   const loose = [];
   const skipped = [];
+  // A root that is itself a repo can hold other repos it ignores (a home repo with its clones inside).
+  // Keep walking for those; `git ls-files` covers the root's own files, so they are not "loose".
+  const rootIsRepo = fs.existsSync(path.join(root, '.git'));
 
   const walk = (dir, depth) => {
     if (fs.existsSync(path.join(dir, '.git'))) {
       repos.push({ abs: dir, path: rel(root, dir), worktreeOf: worktreeMain(dir) });
-      return;
+      if (dir !== root) return;
     }
     if (depth > 8) return;
     let entries;
     try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
-    if (entries.filter((e) => e.isFile()).length > 500) { skipped.push({ path: rel(root, dir), reason: 'over 500 files outside git (data dump?)' }); return; }
+    if (!rootIsRepo && entries.filter((e) => e.isFile()).length > 500) { skipped.push({ path: rel(root, dir), reason: 'over 500 files outside git (data dump?)' }); return; }
     for (const e of entries) {
       const abs = path.join(dir, e.name);
       if (e.isSymbolicLink()) continue;
       if (e.isDirectory()) {
         if (WALK_IGNORE_DIRS.has(e.name) || (e.name.startsWith('.') && e.name !== '.github')) {
-          if (!['.git', 'node_modules', '__pycache__'].includes(e.name)) skipped.push({ path: rel(root, abs), reason: 'ignored directory' });
+          if (!rootIsRepo && !['.git', 'node_modules', '__pycache__'].includes(e.name)) skipped.push({ path: rel(root, abs), reason: 'ignored directory' });
           continue;
         }
         walk(abs, depth + 1);
       } else if (e.isFile()) {
-        if (loose.length < maxLooseFiles) loose.push(rel(root, abs));
+        if (!rootIsRepo && loose.length < maxLooseFiles) loose.push(rel(root, abs));
       }
     }
   };
