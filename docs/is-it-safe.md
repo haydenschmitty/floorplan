@@ -28,8 +28,9 @@ Asking questions on the map runs Claude Code or Codex, which talk to Anthropic o
 | Program | When | Why |
 |---|---|---|
 | `git` | scan | Read-only: which files are tracked, the current branch and commit, what changed since the last map |
-| `where` (Windows) or `which` | starting the map's server | Finding the Claude Code or Codex CLI |
+| `where` (Windows) or `which` | starting the map's server | Finding the Claude Code, Codex or Pi CLI |
 | `claude` or `codex` | when you ask a question on the map | Answering it, read-only: `claude -p` limited to reading files and Floorplan's lookup script, or `codex exec --sandbox read-only` |
+| `pi` | when you ask a question on the map | Answering it: `pi --mode json --no-session` with the read, grep, find, ls and bash tools. Unlike `claude` and `codex`, Pi's bash is not limited per-command or sandboxed — the map asks it to stay read-only and the CLI does not enforce that; see [pi.md](pi.md) |
 | `node` | throughout | Running Floorplan's own scripts |
 | `cmd /c start`, `open` or `xdg-open` | opening the map | Opening the map's local address in your browser |
 

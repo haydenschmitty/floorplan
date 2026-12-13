@@ -1,4 +1,4 @@
-// Which coding agent is running the skill: Claude Code or Codex. The map records it, so its Ask bar and
+// Which coding agent is running the skill: Claude Code, Codex or Pi. The map records it, so its Ask bar and
 // "Fix with …" prompts name the right one, and serve.mjs answers through the same CLI.
 // --agent <name> (or FLOORPLAN_AGENT) decides; otherwise each agent is recognised by the variables it sets
 // for every command it runs, and anything else is taken to be Claude Code. Adding an agent is an entry here.
@@ -9,6 +9,7 @@ import { isUnattended } from './common.mjs';
 const DETECT = {
   claude: () => false, // the default
   codex: (env) => !!(env.CODEX_THREAD_ID || env.CODEX_SESSION_ID),
+  pi: (env) => !!(env.PI_CODING_AGENT || env.PI_SESSION_ID),
   none: () => false, // only when asked for, or in unattended mode
 };
 export const AGENTS = Object.keys(DETECT);
@@ -20,7 +21,7 @@ export function detectAgent(args = {}, env = process.env) {
   return AGENTS.find((a) => DETECT[a](env)) || 'claude';
 }
 
-const CLI_NAMES = { claude: 'the Claude Code CLI', codex: 'Codex' };
+const CLI_NAMES = { claude: 'the Claude Code CLI', codex: 'Codex', pi: 'the Pi CLI' };
 /**
  * What the CLI answering the map's questions is called, for open.mjs: its usual name, or, when its --version
  * names another program (a wrapper installed under the same command, `devin 3000.11.238` answering to

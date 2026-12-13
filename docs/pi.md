@@ -47,7 +47,7 @@ or invoke the wrapper explicitly:
 
 Floorplan does not register a Pi MCP server, provider, file watcher, or background process. The extension itself does not mutate a mapped codebase; the existing Floorplan scripts retain their documented behavior.
 
-The map's browser **Ask** bar currently executes its questions through the Claude Code CLI or Codex. Pi is the agent that creates and updates the map, but it is not yet a browser Ask-bar engine. Ask follow-up questions in the Pi conversation when neither of those CLIs is available.
+The map's browser **Ask** bar can answer through the Pi CLI: a map built under Pi records Pi, and `serve.mjs` runs `pi --mode json --no-session` to answer questions. Two boundaries, stated plainly as [development.md](development.md) requires: Pi's bash tool is not limited per-command the way Claude's is, nor sandboxed the way Codex's run is — the map asks it to stay read-only, and the CLI does not enforce that. And because the Pi CLI holds no answers to a schema, pi maps do not offer Change (editing a blueprint from the map). When no answering CLI is installed, ask follow-up questions in the Pi conversation itself.
 
 ## Updating or removing
 
