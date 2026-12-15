@@ -234,8 +234,8 @@ const fence = (lines) => { const f = lines.some((l) => l.includes('```')) ? '~~~
 // Keep existing owners together. Only split work that has no description file yet.
 const workByKey = new Map();
 const assignedRoutes = new Set();
-function addWork(key, nid, entries) {
-  if (!workByKey.has(key)) workByKey.set(key, { key, nid, entries: [] });
+function addWork(key, entries) {
+  if (!workByKey.has(key)) workByKey.set(key, { key, entries: [] });
   workByKey.get(key).entries.push(...entries);
 }
 for (const [nid, list] of byNode) {
@@ -258,7 +258,7 @@ for (const [nid, list] of byNode) {
       entryFor(routeOwners.get(key) ?? fileOwner).routes.push(r);
     }
     for (const [key, entry] of targets) {
-      if (key !== undefined) { addWork(key, nid, [entry]); continue; }
+      if (key !== undefined) { addWork(key, [entry]); continue; }
       const nr = entry.routes.length;
       const cur = chunks[chunks.length - 1];
       if (cur.length && (cur.length >= maxFiles || routesInChunk + nr > 100)) { chunks.push([]); routesInChunk = 0; }
@@ -272,24 +272,29 @@ for (const [nid, list] of byNode) {
     let key = chunks.length === 1 && !occupied.has(nid.toLowerCase()) ? nid : `${nid}--${next++}`;
     while (occupied.has(key.toLowerCase()) || (key !== nid && nodes.has(key))) key = `${nid}--${next++}`;
     occupied.add(key.toLowerCase());
-    addWork(key, nid, chunk);
+    addWork(key, chunk);
   }
 }
 
 const worksheetsByNode = new Map();
 for (const sheet of workByKey.values()) {
-  if (!worksheetsByNode.has(sheet.nid)) worksheetsByNode.set(sheet.nid, []);
-  worksheetsByNode.get(sheet.nid).push(sheet);
+  // A description file can span modules after a map is reorganized.
+  sheet.nodeIds = [...new Set(sheet.entries.map(({ f }) => f.n))];
+  const group = JSON.stringify(sheet.nodeIds);
+  if (!worksheetsByNode.has(group)) worksheetsByNode.set(group, []);
+  worksheetsByNode.get(group).push(sheet);
 }
 const index = [];
-for (const [nid, worksheets] of worksheetsByNode) {
+for (const worksheets of worksheetsByNode.values()) {
   const parts = worksheets.length;
   for (let i = 0; i < parts; i++) {
-    const { key, entries: chunk } = worksheets[i];
+    const { key, entries: chunk, nodeIds } = worksheets[i];
+    const nid = nodeIds.length === 1 ? nodeIds[0] : null;
+    const node = nodeIds.map(label).join(', ');
     const descFile = path.join(descDir, `${key}.json`);
     const n = nodes.get(nid);
     const out = [];
-    out.push(`# Worksheet ${key}: ${n?.label || nid}${parts > 1 ? ` (part ${i + 1}/${parts})` : ''}`);
+    out.push(`# Worksheet ${key}: ${node}${parts > 1 ? ` (part ${i + 1}/${parts})` : ''}`);
     out.push(`Audience: ${audience}. Write in ${STYLE}`);
     if (n?.summary) out.push(`Module: ${n.summary}`);
     out.push(`Write to: floorplan/descriptions/${key}.json (a skeleton is already there; fill in every "description", improve every "name").`);
@@ -306,8 +311,13 @@ for (const [nid, worksheets] of worksheetsByNode) {
     }
     out.push('Say what each thing does today ("Say what it does today" in references/writing-descriptions.md). Code quoted under an entry is what it really does: describe that, not what its name suggests, and say plainly when it is a placeholder. "imported by", "sent web requests by" and "named in" list every file the scan saw using it; don\'t say who or what runs or uses something beyond that unless its own code shows it.' + ([...quotes.values()].some((qs) => qs.some((q) => q.lines && !q.skip)) ? ' Values that might be secret are shown as «hidden».' : ''));
     out.push('');
-    let routeCount = 0;
+    let routeCount = 0, lastModule;
     for (const { f, writeFile, routes } of chunk) {
+      if (nid === null && f.n !== lastModule) {
+        const summary = nodes.get(f.n)?.summary;
+        out.push(`Module: ${label(f.n)}${summary ? ' — ' + summary : ''}`);
+        lastModule = f.n;
+      }
       const qs = quotes.get(f.p);
       const show = (q, title) => { if (q.same) out.push(`  code: the same lines as the endpoint above`); else if (!q.skip) out.push(`  ${title}:`, ...fence(q.lines)); };
       out.push(`## ${f.p}  (${fmtNum(f.loc)} loc, ${f.l})${!writeFile ? '  (file shown for route context)' : f.review ? '  REVIEW' : ''}`);
@@ -363,7 +373,7 @@ changed: ${f.review}`);
       if (existing.routes != null || Object.keys(routesOut).length) skel.routes = routesOut;
       fs.writeFileSync(descFile, JSON.stringify(skel, null, 2) + '\n');
     }
-    index.push({ key, node: n?.label || nid, nodeId: nid, part: parts > 1 ? i + 1 : null, parts, files: chunk.length, routes: routeCount, loc: chunk.reduce((s, { f }) => s + f.loc, 0),
+    index.push({ key, node, nodeId: nid, ...(nid === null ? { nodeIds } : {}), part: parts > 1 ? i + 1 : null, parts, files: chunk.length, routes: routeCount, loc: chunk.reduce((s, { f }) => s + f.loc, 0),
       worksheet: relative(path.join(wsDir, `${key}.md`)), descriptions: relative(descFile) });
   }
 }

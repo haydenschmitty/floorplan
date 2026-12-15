@@ -136,3 +136,24 @@ test('build --check warns about duplicate file and route descriptions without ch
   assert.equal(graph.files.find((f) => f.p === orders).d, last.description);
   assert.equal(graph.routes.find((r) => r.m + ' ' + r.p === route).d, last.description);
 });
+
+test('one shared worksheet identifies each module in its index and file sections', (t) => {
+  const root = shopApp();
+  t.after(() => cleanup(root));
+  scanAndBuild(root);
+  const web = 'shop-web/src/api.js';
+  const shared = { files: { [server]: { description: '' }, [web]: { description: '' } } };
+  writeJson(path.join(descDir(root), 'shared.json'), shared);
+
+  const sheets = describe(root, 1).worksheets.filter((s) => s.key === 'shared');
+  assert.equal(sheets.length, 1);
+  const [sheet] = sheets;
+  assert.equal(sheet.nodeId, null);
+  assert.deepEqual([...sheet.nodeIds].sort(), ['api', 'web']);
+  assert.ok(sheet.node.includes('Server') && sheet.node.includes('Website'));
+  const text = readWorksheet(root, sheet);
+  assert.ok(text.startsWith('# Worksheet shared: ' + sheet.node + '\n'));
+  assert.ok(text.includes('Module: Server — The shop server.\n## ' + server));
+  assert.ok(text.includes('Module: Website — The shop website.\n## ' + web));
+  assert.deepEqual(descriptions(root)['shared.json'].files, shared.files);
+});
