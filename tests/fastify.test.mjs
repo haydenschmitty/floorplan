@@ -146,3 +146,17 @@ test('Health reads hooks independently of the size of a typed shorthand handler'
   assert.deepEqual(issues.map((r) => [r.guard, r.via]),
     [['requireAuth', 'middleware'], [undefined, 'inline'], [undefined, undefined]]);
 });
+
+test('Health inspects the final typed handler with variable or literal options', () => {
+  const src = [
+    "app.post<T>('/demo/variable', opts, async (req, reply) => { if (!req.user) reply.status(401); },);",
+    "app.post<T>('/demo/literal', {}, async (req, reply) => { if (!req.user) reply.status(401); });",
+    "app.post<T>('/demo/signed', opts, req => verifyWebhook(req));",
+    "app.post<T>('/demo/public', signedOptions, handler);",
+  ].join('\n');
+  const routes = extract(src, 'typescript', 'api/app.ts').routes;
+  const issues = findIssues(src, { lang: 'typescript', path: 'api/app.ts', category: 'code', routes })
+    .filter((r) => r.k === 'route');
+  assert.deepEqual(issues.map((r) => [r.via, !!r.signed]),
+    [['inline', false], ['inline', false], ['inline', true], [undefined, false]]);
+});

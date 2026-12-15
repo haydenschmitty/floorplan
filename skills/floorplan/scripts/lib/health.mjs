@@ -698,7 +698,7 @@ function typedShorthandArgs(code, pathEnd) {
     if (!nextComma) return { hooks, handler: '' };
     handlerStart = fields.end + 1 + nextComma[0].length;
   }
-  return { hooks, handler: callArgs(tail, handlerStart)?.[0] || '' };
+  return { hooks, handler: callArgs(tail, handlerStart)?.at(-1) || '' };
 }
 
 function jsRoutes(src, f, out) {
