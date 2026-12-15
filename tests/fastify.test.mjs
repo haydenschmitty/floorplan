@@ -7,6 +7,7 @@ import path from 'node:path';
 import { REPO, lib, makeProject, run, readGraph, routeKeys, cleanup } from './helpers.mjs';
 
 const { extract } = await lib('extract.mjs');
+const { findIssues } = await lib('health.mjs');
 
 let root, graph;
 before(() => {
@@ -64,4 +65,84 @@ test("the website's requests reach the plugin that answers them", () => {
     'web/src/api.ts -> api/src/routes/invites.ts POST /api/v1/invites/accept',
     'web/src/api.ts -> api/src/routes/tickets.ts GET /api/v1/tickets, POST /api/v1/tickets/:id/accept',
   ]);
+});
+
+const typedRoutes = [
+  "import Fastify from 'fastify';",
+  'const service = Fastify();',
+  "service.post('/demo/control', { preHandler: requireAuth }, handler);",
+  "service.post<{ Body: { value: string } }>('/demo/simple', { preHandler: requireAuth }, handler);",
+  'service.post<{',
+  '  Body: Array<Promise<string>>;',
+  '  Mapper: <T>(value: T) => Promise<T>;',
+  "  Tag: 'a > b';",
+  '}>(',
+  "  '/demo/nested',",
+  '  { schema: { onRequest: decoyGuard },',
+  '    onRequest: [logAccess, service.authenticate] },',
+  '  handler,',
+  ');',
+  "service.post<Payload>('/demo/public', { schema: { preHandler: requireAuth } }, handler);",
+  "service.post<Payload>('/demo/other-public', requireAuth); service.post<Payload>('/demo/neighbor', { preValidation: requireUser }, handler);",
+  "service.get('/demo/ordinary-public', handler);",
+  "service.get<Payload>('/demo/outgoing', () => fetch('/api/client-call'));",
+  "client.post<Payload>('/api/client-shorthand', payload);",
+  "service.post<Payload>(path, handler);",
+  "service.post<Payload>('/demo/' + name, handler);",
+  'service.post<Payload>(`/demo/${name}`, handler);',
+  "service.post<Outer<Inner>('/demo/unclosed', handler);",
+  "service.post<{ Body: string ] }>('/demo/mismatched', handler);",
+  "service.post<Payload>('/demo/after', handler);",
+].join('\n');
+const typedInventory = [
+  ['control', 3, 'POST', 'requireAuth'],
+  ['simple', 4, 'POST', 'requireAuth'],
+  ['nested', 5, 'POST', 'authenticate'],
+  ['public', 15, 'POST'],
+  ['other-public', 16, 'POST'],
+  ['neighbor', 16, 'POST', 'requireUser'],
+  ['ordinary-public', 17, 'GET'],
+  ['outgoing', 18, 'GET'],
+  ['after', 25, 'POST'],
+];
+
+test('typed shorthand routes keep their receiver and starting line without counting their paths as requests', () => {
+  const { routes, calls } = extract(typedRoutes, 'typescript', 'api/app.ts');
+  assert.deepEqual(routes.map((r) => [r.path, r.line, r.method, r.var]),
+    typedInventory.map(([p, line, method]) => ['/demo/' + p, line, method, 'service']));
+  assert.ok(calls.some((c) => c.path === '/api/client-call'));
+  assert.ok(calls.some((c) => c.path === '/api/client-shorthand' && c.method === 'POST'));
+  assert.ok(calls.every((c) => !typedInventory.some(([p]) => c.path === '/demo/' + p)));
+});
+
+test('Health reads a typed shorthand route’s own lifecycle options', () => {
+  // Supply the complete route list to exercise Health independently of route extraction.
+  const routes = typedInventory.map(([p, line, method]) => ({ path: '/demo/' + p, line, method, var: 'service' }));
+  const issues = findIssues(typedRoutes, { lang: 'typescript', path: 'api/app.ts', category: 'code', routes })
+    .filter((r) => r.k === 'route');
+  assert.deepEqual(issues.map((r) => [r.line, r.guard, r.via]),
+    typedInventory.map(([, line, , guard]) => [line, guard, guard ? 'middleware' : undefined]));
+});
+
+test('ordinary route shorthand still accepts TypeScript assertions and interpolated paths', () => {
+  const src = [
+    "app.get('/demo/constant' as const, handler);",
+    'app.get(`/demo/${id}`, handler);',
+  ].join('\n');
+  assert.deepEqual(extract(src, 'typescript', 'api/app.ts').routes.map((r) => r.path),
+    ['/demo/constant', '/demo/${id}']);
+});
+
+test('Health reads hooks independently of the size of a typed shorthand handler', () => {
+  const longHandler = 'async (req, reply) => {\n' + '  await doWork();\n'.repeat(300) + '}';
+  const src = [
+    "app.post<T>('/demo/long', { preHandler: requireAuth }, " + longHandler + ');',
+    "app.post<T>('/demo/inline', async (req, reply) => { if (!req.user) reply.status(401); });",
+    "app.post<T>('/demo/open', handler);",
+  ].join('\n');
+  const routes = extract(src, 'typescript', 'api/app.ts').routes;
+  const issues = findIssues(src, { lang: 'typescript', path: 'api/app.ts', category: 'code', routes })
+    .filter((r) => r.k === 'route');
+  assert.deepEqual(issues.map((r) => [r.guard, r.via]),
+    [['requireAuth', 'middleware'], [undefined, 'inline'], [undefined, undefined]]);
 });
