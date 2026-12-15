@@ -396,6 +396,12 @@ for (const ep of arch.project?.entrypoints || []) if (!includedSet.has(ep)) warn
 // ---------- names + descriptions (floorplan/descriptions/*.json) ----------
 const descDir = path.join(outDir, 'descriptions');
 const fileDesc = new Map(), routeDesc = new Map();
+const seenFileDesc = new Map(), seenRouteDesc = new Map();
+function checkDescriptionOwner(seen, kind, key, name) {
+  const previous = seen.get(key);
+  if (previous) warn(`Duplicate ${kind} description for ${JSON.stringify(key)} in descriptions/${previous} and descriptions/${name}.`);
+  seen.set(key, name);
+}
 const routeKeys = new Set(routesIn.map(routeKey));
 let staleFiles = 0, staleRoutes = 0;
 const staleEx = [];
@@ -410,12 +416,14 @@ if (fs.existsSync(descDir)) {
     for (const k of wrong) err(`descriptions/${name}: "${k}" must be an object, not ${kindOf(d[k])}`);
     if (wrong.length) continue;
     for (const [p, v] of Object.entries(d.files || {})) {
+      if (args.check) checkDescriptionOwner(seenFileDesc, 'file', p, name);
       if (!v || typeof v !== 'object') { err(`descriptions/${name}: files["${p}"] must be { name, description }`); continue; }
       if (!includedSet.has(p)) { staleFiles++; if (staleEx.length < 3) staleEx.push(p); continue; }
       scrubFields(v, ['name', 'description', 'review'], `descriptions/${name}`, `files[${JSON.stringify(p)}]`);
       fileDesc.set(p, { name: isStr(v.name) ? v.name.trim() : null, d: isStr(v.description) ? v.description.trim() : null, review: isStr(v.review) ? v.review : null });
     }
     for (const [k, v] of Object.entries(d.routes || {})) {
+      if (args.check) checkDescriptionOwner(seenRouteDesc, 'route', k, name);
       if (!v || typeof v !== 'object') { err(`descriptions/${name}: routes["${k}"] must be { name, description }`); continue; }
       if (!routeKeys.has(k)) { staleRoutes++; continue; }
       scrubFields(v, ['name', 'description', 'review'], `descriptions/${name}`, `routes[${JSON.stringify(k)}]`);
