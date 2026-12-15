@@ -20,7 +20,7 @@ const lineIndex = (src) => {
 const blank = (s) => s.replace(/[^\n]/g, ' ');
 // Strip comments while keeping offsets (so line numbers stay right). Strings are stepped over, so a
 // '/*' inside one (app.use('/api/*', cors())) doesn't start a comment that swallows the code after it.
-const stripCStyle = (src) => {
+export const stripCStyle = (src) => {
   let out = '';
   for (let i = 0; i < src.length;) {
     const c = src[i];
@@ -290,6 +290,48 @@ const ROUTER_MAKER = /^(?:express|Router|Hono|OpenAPIHono|Koa|KoaRouter|fastify|
 const SERVES = /\b(?:Bun|Deno)\.serve\s*(?:<[^;()]{0,200}?>\s*)?\(|\bcreateServer\s*\(|\.listen\s*\(\s*(?:\d|process\.env|PORT\b|port\b)|^[ \t]*export\s+default\s*\{[^}]{0,300}?\bfetch\b/m;
 // Names that read as a router when this file didn't make it (one passed in as a parameter)
 const ROUTER_NAME = /^(?:app|server|fastify|hono|routes?|router|[a-z][\w$]*(?:Router|Routes))$/;
+
+/** Skip a bounded TypeScript type argument list, including function types and nested generics. */
+function routeTypeEnd(code, start, limit) {
+  const closes = { '<': '>', '(': ')', '[': ']', '{': '}' };
+  const stack = ['>'];
+  let quote = '';
+  for (let i = start + 1; i < limit; i++) {
+    const c = code[i];
+    if (quote) {
+      if (c === '\\') i++;
+      else if (c === quote) quote = '';
+    } else if (c === '"' || c === "'" || c === '\x60') quote = c;
+    else if (closes[c]) stack.push(closes[c]);
+    else if (c === '>' && code[i - 1] === '=') continue; // a function type's =>
+    else if (c === '>' || c === ')' || c === ']' || c === '}') {
+      if (stack.pop() !== c) return -1;
+      if (!stack.length) return i + 1;
+    } else if (c === ';' && stack.length === 1) return -1;
+  }
+  return -1;
+}
+
+/** The receiver, path and position of a JS route shorthand, in comment-stripped code. */
+export function* jsShorthandHeads(code) {
+  for (const m of code.matchAll(/(?<![\w$])([A-Za-z_$][\w$]*)\.(get|post|put|patch|delete|all|options|head)(?:\(\s*["'\x60](\/[^"'\x60]*)["'\x60]|(?=<))/g)) {
+    const base = { start: m.index, receiver: m[1], method: m[2].toUpperCase() };
+    if (m[3] != null) {
+      yield { ...base, path: m[3] };
+      continue;
+    }
+    const typeStart = m.index + m[0].length;
+    const limit = Math.min(code.length, typeStart + 4000);
+    let open = routeTypeEnd(code, typeStart, limit);
+    if (open < 0) continue;
+    while (open < limit && /\s/.test(code[open])) open++;
+    if (code[open] !== '(') continue;
+    const literal = /^\s*(["'\x60])(\/[^"'\x60\n]*)\1(?=\s*[,)])/.exec(code.slice(open + 1, open + 4001));
+    if (!literal || (literal[1] === '\x60' && literal[2].includes('${'))) continue;
+    yield { ...base, path: literal[2], pathEnd: open + 1 + literal[0].length, typed: true };
+  }
+}
+
 /** One argument of app.use(…): { spec } for require('./x'), { name } for a name, { name, call } for a call, {} otherwise. */
 function mountArg(arg) {
   const t = arg.trim();
@@ -368,9 +410,11 @@ function extractJs(src, filePath) {
     if (ROUTER_MAKER.test(callee.split('.').pop())) routerVars.add(m[1]);
     else if (!m[2] && !madeBy.has(m[1])) madeBy.set(m[1], callee);
   }
-  for (const m of all(/(?<![\w$])([A-Za-z_$][\w$]*)\.(get|post|put|patch|delete|all|options|head)\(\s*["'`](\/[^"'`]*)["'`]/g, code)) {
-    if (!ROUTER_NAME.test(m[1]) && !routerVars.has(m[1])) continue;
-    routes.push({ method: m[2].toUpperCase(), path: m[3], var: m[1], line: at(m.index) });
+  const typedRouteHeads = [];
+  for (const head of jsShorthandHeads(code)) {
+    if (!ROUTER_NAME.test(head.receiver) && !routerVars.has(head.receiver)) continue;
+    routes.push({ method: head.method, path: head.path, var: head.receiver, line: at(head.start) });
+    if (head.typed) typedRouteHeads.push(head);
   }
   // Mounts and middleware: app.use('/api', requireAuth, orders), app.route('/api', api), app.use('/billing',
   // createBillingRoutes()), app.use('/api/*', auth), app.use(requireAuth), app.use(router). Each records the
@@ -471,7 +515,15 @@ function extractJs(src, filePath) {
   const routeOnVar = routerVars.size && routes.some((r) => r.var && !ROUTER_NAME.test(r.var))
     ? new RegExp(`(?<![\\w$])(?:${[...routerVars].slice(0, 200).map((v) => v.replace(/\$/g, '\\$')).join('|')})\\.(?:get|post|put|patch|delete|all|options|head)\\(\\s*["'\`]\\/`)
     : null;
-  const { calls, hosts } = extractCalls(code, at, { skip: routeOnVar ? { test: (line) => serverLine.test(line) || routeOnVar.test(line) } : serverLine });
+  // Hide only the typed declaration and its path. Calls in its handler or next to it still count.
+  let callCode = '', afterHead = 0;
+  for (const { start, pathEnd } of typedRouteHeads) {
+    if (start < afterHead) continue;
+    callCode += code.slice(afterHead, start) + blank(code.slice(start, pathEnd));
+    afterHead = pathEnd;
+  }
+  callCode += code.slice(afterHead);
+  const { calls, hosts } = extractCalls(callCode, at, { skip: routeOnVar ? { test: (line) => serverLine.test(line) || routeOnVar.test(line) } : serverLine });
   // a route object's own `url: '/api/x'` reads like a request (because of `url`), and so can a route listed as
   // data (`"/api/carts": {` in Bun.serve, `fetch: …` beside its path), but each is the route
   if (objectRoutes.length) for (let i = calls.length - 1; i >= 0; i--) {

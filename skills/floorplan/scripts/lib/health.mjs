@@ -13,7 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { git, compileGlob, blockComments, blankBlockComments, forwardIndexOf, callArgs } from './common.mjs';
 import { csRoutes, csCors, csStripeEvents, csStripeVerified, csBuildContext, csFinding } from './health-csharp.mjs';
-import { stripPhp, phpBare, phpBrackets, phpBudget, phpParts, phpSplit, phpStr, phpArrayBody, phpNamed, phpPairs } from './extract.mjs';
+import { jsShorthandHeads, stripCStyle, stripPhp, phpBare, phpBrackets, phpBudget, phpParts, phpSplit, phpStr, phpArrayBody, phpNamed, phpPairs } from './extract.mjs';
 
 export const lineIndex = (src) => {
   const starts = [0];
@@ -683,6 +683,24 @@ function pyRoutes(src, f, out) {
   }
 }
 
+/** Fastify hooks belong to the options argument, even when the handler is too long to read. */
+function typedShorthandArgs(code, pathEnd) {
+  const tail = code.slice(pathEnd, pathEnd + 4000);
+  const firstComma = /^\s*,\s*/.exec(tail);
+  if (!firstComma) return { hooks: [], handler: '' };
+  let handlerStart = firstComma[0].length;
+  let hooks = [];
+  if (tail[handlerStart] === '{') {
+    const fields = callArgs(tail, handlerStart + 1, tail.length, '}');
+    if (!fields) return { hooks, handler: '' };
+    hooks = fields.flatMap((f) => /^\s*(["']?)(?:preHandler|onRequest|preValidation)\1\s*:\s*([\s\S]*)$/.exec(f)?.[2] ?? []);
+    const nextComma = /^\s*,\s*/.exec(tail.slice(fields.end + 1));
+    if (!nextComma) return { hooks, handler: '' };
+    handlerStart = fields.end + 1 + nextComma[0].length;
+  }
+  return { hooks, handler: callArgs(tail, handlerStart)?.at(-1) || '' };
+}
+
 function jsRoutes(src, f, out) {
   // route tables (keyed, listed, Bun.serve's) are checked by the dispatcher or inside the handler, where this can't
   // see; leaving them out also keeps them from cutting short the code read for the routes around them
@@ -714,6 +732,12 @@ function jsRoutes(src, f, out) {
   // don't count, nor does middleware that never checks the caller (cors, helmet, express-session…)
   const uses = [];
   const lineOf = lineIndex(src);
+  const typed = new Map();
+  const routeId = (line, receiver, method, url) => `${line}:${receiver}:${method}:${url}`;
+  const jsCode = routes.length ? stripCStyle(src) : '';
+  for (const head of jsShorthandHeads(jsCode)) {
+    if (head.typed) typed.set(routeId(lineOf(head.start), head.receiver, head.method, head.path), head);
+  }
   for (const m of src.matchAll(/(?<![\w$])(\w+)\.use\(/g)) {
     const before = src.slice(Math.max(0, m.index - 300), m.index);
     if (/(^|[^:])\/\//.test(before.slice(before.lastIndexOf('\n') + 1))) continue; // commented out
@@ -778,7 +802,9 @@ function jsRoutes(src, f, out) {
     }
     // the route call's own arguments before its handler: router.post('/x', requireAuth, async (req, res) => …),
     // or router.post('/x', requireAuth, createOrder) where the last one is the handler
-    const head = lines.slice(r.line - 1, r.line + 4).join('\n');
+    const typeHead = typed.get(routeId(r.line, r.var, r.method, r.path));
+    const typedArgs = typeHead ? typedShorthandArgs(jsCode, typeHead.pathEnd) : null;
+    const head = typeHead ? '' : lines.slice(r.line - 1, r.line + 4).join('\n');
     const call = /\.\w+\(\s*["'`][^"'`]*["'`]\s*,/.exec(head);
     let args = '';
     if (call) {
@@ -789,7 +815,7 @@ function jsRoutes(src, f, out) {
       args = fn ? own.slice(0, fn.index) : own.slice(0, Math.max(0, own.lastIndexOf(',')));
     }
     // Fastify per-route hooks take precedence over adjacent route middleware.
-    const objectMw = (r.guardOptions || [])
+    const objectMw = [...(r.guardOptions || []), ...(typedArgs?.hooks || [])]
       .flatMap((option) => option.replace(JS_STRING, '""').match(/[A-Za-z_$][\w$.]*/g) || [])
       .map((name) => name.split('.').pop())
       .find(isJsGuardName);
@@ -797,7 +823,7 @@ function jsRoutes(src, f, out) {
       .map((name) => name.split('.').pop()).find(isJsGuardName);
     // the next route below this one (routes are listed by kind, not in file order)
     const next = Math.min(...routes.map((x) => x.line).filter((l) => l > r.line), r.line + 60);
-    const body = lines.slice(r.line - 1, Math.min(next - 1, r.line + 60)).join('\n');
+    const body = typedArgs?.handler ?? lines.slice(r.line - 1, Math.min(next - 1, r.line + 60)).join('\n');
     const prior = uses.find((u) => u.v === r.var && u.line < r.line);
     if (mw) Object.assign(rec, { guard: mw, via: 'middleware' });
     else if (prior) Object.assign(rec, { guard: prior.name, via: 'router' });

@@ -440,9 +440,9 @@ export function readJsonFile(file) {
  * The top-level arguments of a JavaScript call whose "(" ends just before `start`, as strings: commas and
  * brackets inside strings, nested calls, objects and arrays don't split them. null when the call isn't
  * closed within `limit` characters (or a bracket doesn't match), so a stray "(" costs at most that much.
- * The list's `end` is the index of the closing ")".
+ * The list's `end` is the index of the closing delimiter. Pass "}" to read an object's properties.
  */
-export function callArgs(src, start, limit = 4000) {
+export function callArgs(src, start, limit = 4000, close = ')') {
   const args = [];
   let depth = 0, quote = '', from = start;
   for (let i = start; i < Math.min(src.length, start + limit); i++) {
@@ -452,7 +452,7 @@ export function callArgs(src, start, limit = 4000) {
     else if (c === '(' || c === '[' || c === '{') depth++;
     else if (c === ')' || c === ']' || c === '}') {
       if (depth) { depth--; continue; }
-      if (c !== ')') return null;
+      if (c !== close) return null;
       args.push(src.slice(from, i));
       return Object.assign(args.filter((a) => a.trim()), { end: i });
     } else if (c === ',' && !depth) { args.push(src.slice(from, i)); from = i + 1; }
