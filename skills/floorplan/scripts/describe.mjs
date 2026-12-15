@@ -11,13 +11,14 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { parseArgs, fmtNum, mapDir, toPosix, unattendedMode, printJson, readJsonFile } from './lib/common.mjs';
+import { parseArgs, fmtNum, mapDir, unattendedMode, printJson, readJsonFile } from './lib/common.mjs';
 import { fallbackFileName, fallbackRouteName, routeKey } from './lib/names.mjs';
 import { maskSecrets, lineIndex } from './lib/health.mjs';
 
 const args = parseArgs(process.argv.slice(2));
 unattendedMode(args);
 const root = path.resolve(args._[0] || '.');
+const relative = (file) => path.relative(root, file).split(path.sep).join('/');
 const outDir = mapDir(root);
 const graphFile = path.join(outDir, 'graph.json');
 const SCHEMA = 'floorplan/describe-result@1';
@@ -57,11 +58,30 @@ const top = (m, n = 5) => m ? [...m.entries()].sort((x, y) => y[1] - x[1]).slice
 const routesByFile = new Map();
 for (const r of g.routes || []) { if (!routesByFile.has(r.f)) routesByFile.set(r.f, []); routesByFile.get(r.f).push(r); }
 
+// Describe entries in the same file build reads them from, even when their descriptions are empty.
+const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+const obj = (v) => (isObj(v) ? v : {});
+const descriptions = new Map(), fileOwners = new Map(), routeOwners = new Map();
+// New filenames must be distinct even on a case-insensitive filesystem.
+const occupied = new Set();
+for (const name of fs.readdirSync(descDir).filter((name) => name.endsWith('.json')).sort()) {
+  const key = name.slice(0, -5);
+  let d;
+  try { d = obj(readJsonFile(path.join(descDir, name))); } catch { occupied.add(key.toLowerCase()); continue; }
+  descriptions.set(key, d);
+  const files = Object.keys(obj(d.files)), routes = Object.keys(obj(d.routes));
+  if (files.length || routes.length) occupied.add(key.toLowerCase());
+  // Like build, use the last of any duplicates in sorted filename order.
+  for (const file of files) fileOwners.set(file, key);
+  for (const route of routes) routeOwners.set(route, key);
+}
+
 const needs = (f) => args.all || f.auto || f.review;
+const keyForRoute = (r) => routeKey({ method: r.m, path: r.p });
 const byNode = new Map();
 for (const f of g.files) {
   const rs = routesByFile.get(f.p) || [];
-  if (!needs(f) && !rs.some((r) => args.all || r.auto || r.review)) continue;
+  if (!needs(f) && !rs.some(needs)) continue;
   if (!byNode.has(f.n)) byNode.set(f.n, []);
   byNode.get(f.n).push(f);
 }
@@ -134,24 +154,23 @@ function excerpt(lines, start, end, max) {
 }
 
 /** What a worksheet entry quotes: the whole file when it's very short, otherwise each endpoint's code. */
-function quotesFor(f) {
+function quotesFor(f, writeFile, routes) {
   const text = source(f.p);
   if (text == null) return [];
   const lines = text.split('\n');
   while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
-  if (lines.length && lines.length <= CAP.fileLines && needs(f)) {
+  if (lines.length && lines.length <= CAP.fileLines && writeFile) {
     const ex = excerpt(lines, 0, lines.length, CAP.fileLines);
     return ex ? [{ kind: 'file', ...ex }] : [];
   }
-  const rs = (routesByFile.get(f.p) || []).filter((r) => args.all || r.auto || r.review);
   const starts = [...new Set((routesByFile.get(f.p) || []).map((r) => (r.l || 1) - 1))].sort((a, b) => a - b);
   const out = [];
   const done = new Set();
-  for (const r of rs) {
+  for (const r of routes) {
     let start = (r.l || 1) - 1;
     // Next.js route files: the endpoint is the exported function named for its method
     if (start === 0 && /^[A-Z]+$/.test(r.h || '')) { const i = lines.findIndex((l) => new RegExp(`export\\s+(?:async\\s+)?(?:function|const)\\s+${r.h}\\b`).test(l)); if (i >= 0) start = i; }
-    const key = routeKey({ method: r.m, path: r.p });
+    const key = keyForRoute(r);
     if (done.has(start)) { out.push({ kind: 'route', key, same: true }); continue; }
     done.add(start);
     const limit = starts.find((s) => s > start) ?? lines.length;
@@ -212,23 +231,61 @@ if (listed.size && !g.meta?.blueprint) {
 const pathList = (m, fmt) => { const v = [...(m?.values() || [])]; return v.slice(0, CAP.paths).map(fmt).join(', ') + (v.length > CAP.paths ? `, +${v.length - CAP.paths} more` : ''); };
 const fence = (lines) => { const f = lines.some((l) => l.includes('```')) ? '~~~' : '```'; return [f, ...lines, f]; };
 
-const index = [];
+// Keep existing owners together. Only split work that has no description file yet.
+const workByKey = new Map();
+const assignedRoutes = new Set();
+function addWork(key, nid, entries) {
+  if (!workByKey.has(key)) workByKey.set(key, { key, nid, entries: [] });
+  workByKey.get(key).entries.push(...entries);
+}
 for (const [nid, list] of byNode) {
   list.sort((a, b) => a.p.localeCompare(b.p));
   // Split into parts of at most maxFiles files or ~100 routes, whichever comes first.
   const chunks = [[]];
   let routesInChunk = 0;
   for (const f of list) {
-    const nr = (routesByFile.get(f.p) || []).length;
-    const cur = chunks[chunks.length - 1];
-    if (cur.length && (cur.length >= maxFiles || routesInChunk + nr > 100)) { chunks.push([]); routesInChunk = 0; }
-    chunks[chunks.length - 1].push(f);
-    routesInChunk += nr;
+    const targets = new Map();
+    const entryFor = (key) => {
+      if (!targets.has(key)) targets.set(key, { f, writeFile: false, routes: [] });
+      return targets.get(key);
+    };
+    const fileOwner = fileOwners.get(f.p);
+    if (needs(f)) entryFor(fileOwner).writeFile = true;
+    for (const r of routesByFile.get(f.p) || []) {
+      const key = keyForRoute(r);
+      if (!needs(r) || assignedRoutes.has(key)) continue;
+      assignedRoutes.add(key);
+      entryFor(routeOwners.get(key) ?? fileOwner).routes.push(r);
+    }
+    for (const [key, entry] of targets) {
+      if (key !== undefined) { addWork(key, nid, [entry]); continue; }
+      const nr = entry.routes.length;
+      const cur = chunks[chunks.length - 1];
+      if (cur.length && (cur.length >= maxFiles || routesInChunk + nr > 100)) { chunks.push([]); routesInChunk = 0; }
+      chunks[chunks.length - 1].push(entry);
+      routesInChunk += nr;
+    }
   }
-  const parts = chunks.length;
+  let next = 1;
+  for (const chunk of chunks) {
+    if (!chunk.length) continue;
+    let key = chunks.length === 1 && !occupied.has(nid.toLowerCase()) ? nid : `${nid}--${next++}`;
+    while (occupied.has(key.toLowerCase()) || (key !== nid && nodes.has(key))) key = `${nid}--${next++}`;
+    occupied.add(key.toLowerCase());
+    addWork(key, nid, chunk);
+  }
+}
+
+const worksheetsByNode = new Map();
+for (const sheet of workByKey.values()) {
+  if (!worksheetsByNode.has(sheet.nid)) worksheetsByNode.set(sheet.nid, []);
+  worksheetsByNode.get(sheet.nid).push(sheet);
+}
+const index = [];
+for (const [nid, worksheets] of worksheetsByNode) {
+  const parts = worksheets.length;
   for (let i = 0; i < parts; i++) {
-    const chunk = chunks[i];
-    const key = parts > 1 ? `${nid}--${i + 1}` : nid;
+    const { key, entries: chunk } = worksheets[i];
     const descFile = path.join(descDir, `${key}.json`);
     const n = nodes.get(nid);
     const out = [];
@@ -238,11 +295,11 @@ for (const [nid, list] of byNode) {
     out.push(`Write to: floorplan/descriptions/${key}.json (a skeleton is already there; fill in every "description", improve every "name").`);
     out.push('Entries marked REVIEW already have a description but their code changed: update name/description if the change matters, then delete the "review" field. Entries not listed here are fine; leave them alone.');
     // the code to quote: endpoints first (they're where placeholders hide), then very short files, within the cap
-    const quotes = new Map(chunk.map((f) => [f.p, quotesFor(f)]));
+    const quotes = new Map(chunk.map(({ f, writeFile, routes }) => [f.p, quotesFor(f, writeFile, routes)]));
     let budget = CAP.worksheetLines;
     const skipped = new Set();
     for (const kinds of [['route', 'handler'], ['file']]) {
-      for (const f of chunk) for (const q of quotes.get(f.p)) {
+      for (const { f } of chunk) for (const q of quotes.get(f.p)) {
         if (!kinds.includes(q.kind) || q.same) continue;
         if (q.lines.length <= budget) budget -= q.lines.length; else { q.skip = true; skipped.add(f.p); }
       }
@@ -250,11 +307,11 @@ for (const [nid, list] of byNode) {
     out.push('Say what each thing does today ("Say what it does today" in references/writing-descriptions.md). Code quoted under an entry is what it really does: describe that, not what its name suggests, and say plainly when it is a placeholder. "imported by", "sent web requests by" and "named in" list every file the scan saw using it; don\'t say who or what runs or uses something beyond that unless its own code shows it.' + ([...quotes.values()].some((qs) => qs.some((q) => q.lines && !q.skip)) ? ' Values that might be secret are shown as «hidden».' : ''));
     out.push('');
     let routeCount = 0;
-    for (const f of chunk) {
+    for (const { f, writeFile, routes } of chunk) {
       const qs = quotes.get(f.p);
       const show = (q, title) => { if (q.same) out.push(`  code: the same lines as the endpoint above`); else if (!q.skip) out.push(`  ${title}:`, ...fence(q.lines)); };
-      out.push(`## ${f.p}  (${fmtNum(f.loc)} loc, ${f.l})${f.review ? '  REVIEW' : !needs(f) ? '  (already described; only its routes need work)' : ''}`);
-      if (f.review) out.push(`current: ${f.name} — ${f.d}
+      out.push(`## ${f.p}  (${fmtNum(f.loc)} loc, ${f.l})${!writeFile ? '  (file shown for route context)' : f.review ? '  REVIEW' : ''}`);
+      if (writeFile && f.review) out.push(`current: ${f.name} — ${f.d}
 changed: ${f.review}`);
       if (f.doc) out.push(`doc: ${f.doc}`);
       if (f.s?.length) {
@@ -269,13 +326,13 @@ changed: ${f.review}`);
       if (imp) out.push(`imported by: ${pathList(imp, (v) => v.from)}`);
       if (req) out.push(`sent web requests by: ${pathList(req, (v) => `${v.from}${v.what.length ? ` (${v.what.slice(0, 2).join(', ')})` : ''}`)}`);
       if (named) out.push(`named in: ${pathList(named, (v) => `${v.from} line ${v.line}`)}`);
-      if (!imp && !req && !named && !(routesByFile.get(f.p) || []).length && needs(f)) out.push('imported by: nothing (no file imports it, sends it web requests or names it)');
+      if (!imp && !req && !named && !(routesByFile.get(f.p) || []).length && writeFile) out.push('imported by: nothing (no file imports it, sends it web requests or names it)');
       const fileQuote = qs.find((q) => q.kind === 'file');
       if (fileQuote) show(fileQuote, `code (the whole file, ${fileQuote.lines.length} line${fileQuote.lines.length > 1 ? 's' : ''})`);
-      for (const r of routesByFile.get(f.p) || []) {
+      for (const r of routes) {
         routeCount++;
         const mark = r.review ? `  REVIEW (${r.review}); current: ${r.name} — ${r.d}` : r.auto ? '  NEW' : '  (described)';
-        const key = routeKey({ method: r.m, path: r.p });
+        const key = keyForRoute(r);
         out.push(`route: ${key}  handler ${r.h || '?'}${r.doc ? ` (${r.doc})` : ''}${mark}`);
         for (const q of qs.filter((x) => x.key === key)) show(q, q.kind === 'handler' ? `its handler ${q.name}, line ${q.from}` : `code, line ${q.from}${q.to > q.from ? `-${q.to}` : ''}`);
       }
@@ -284,23 +341,30 @@ changed: ${f.review}`);
     }
     fs.writeFileSync(path.join(wsDir, `${key}.md`), out.join('\n'));
 
-    // skeleton: keep anything already written, add missing keys
-    // (a file that holds something other than an object, or whose files or routes do, counts as empty)
-    const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
-    let existing = {};
-    try { existing = obj(readJsonFile(descFile)); } catch {}
-    const skel = { files: { ...obj(existing.files) }, routes: { ...obj(existing.routes) } };
-    for (const f of chunk) {
-      if (!skel.files[f.p]) skel.files[f.p] = { name: f.auto ? fallbackFileName(f.p) : f.name, description: f.auto ? '' : f.d };
-      for (const r of routesByFile.get(f.p) || []) {
-        const k = routeKey({ method: r.m, path: r.p });
-        if (!skel.routes[k]) skel.routes[k] = { name: r.auto ? fallbackRouteName({ handler: r.h, method: r.m, path: r.p }) : r.name, description: r.auto ? '' : r.d };
+    // Keep valid entries and fill in missing skeletons assigned to this worksheet.
+    const existing = descriptions.get(key) || {};
+    const files = { __proto__: null, ...obj(existing.files) };
+    const routesOut = { __proto__: null, ...obj(existing.routes) };
+    let changed = !isObj(existing.files) || (existing.routes != null && !isObj(existing.routes));
+    for (const { f, writeFile, routes } of chunk) {
+      if (writeFile && !files[f.p]) {
+        files[f.p] = { name: f.auto ? fallbackFileName(f.p) : f.name, description: f.auto ? '' : f.d };
+        changed = true;
+      }
+      for (const r of routes) {
+        const k = keyForRoute(r);
+        if (routesOut[k]) continue;
+        routesOut[k] = { name: r.auto ? fallbackRouteName({ handler: r.h, method: r.m, path: r.p }) : r.name, description: r.auto ? '' : r.d };
+        changed = true;
       }
     }
-    if (!Object.keys(skel.routes).length) delete skel.routes;
-    fs.writeFileSync(descFile, JSON.stringify(skel, null, 2) + '\n');
-    index.push({ key, node: n?.label || nid, nodeId: nid, part: parts > 1 ? i + 1 : null, parts, files: chunk.length, routes: routeCount, loc: chunk.reduce((s, f) => s + f.loc, 0),
-      worksheet: toPosix(path.relative(root, path.join(wsDir, `${key}.md`))), descriptions: toPosix(path.relative(root, descFile)) });
+    if (changed) {
+      const skel = { ...existing, files };
+      if (existing.routes != null || Object.keys(routesOut).length) skel.routes = routesOut;
+      fs.writeFileSync(descFile, JSON.stringify(skel, null, 2) + '\n');
+    }
+    index.push({ key, node: n?.label || nid, nodeId: nid, part: parts > 1 ? i + 1 : null, parts, files: chunk.length, routes: routeCount, loc: chunk.reduce((s, { f }) => s + f.loc, 0),
+      worksheet: relative(path.join(wsDir, `${key}.md`)), descriptions: relative(descFile) });
   }
 }
 
@@ -309,7 +373,7 @@ if (args.json) {
   // "nothing to do" is success: every file and route already has a description
   await printJson({
     schema: SCHEMA, ok: true, nothingToDo: !index.length, audience, style: `Audience: ${audience}. Write in ${STYLE}`,
-    worksheetsDir: toPosix(path.relative(root, wsDir)), descriptionsDir: toPosix(path.relative(root, descDir)),
+    worksheetsDir: relative(wsDir), descriptionsDir: relative(descDir),
     totals: { worksheets: index.length, ...totals },
     worksheets: index.sort((a, b) => b.files - a.files || a.key.localeCompare(b.key)),
   }, 0);
