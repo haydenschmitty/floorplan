@@ -102,11 +102,12 @@ for (const r of G.meta.repos || []) {
   }
 }
 
+const updatedAt = new Date().toISOString();
 L.push('', 'Write floorplan/recent-work.json (refs: a file path, a node id, or "METHOD /path"; see references/schema.md#recent-work):',
-  '  { "tasks": [ { "title": "…", "request": "what the user asked for", "summary": "what was done toward it, and where it stands",',
+  `  { "updatedAt": "${updatedAt}", "tasks": [ { "title": "…", "request": "what the user asked for", "summary": "what was done toward it, and where it stands",`,
   '      "items": [ { "ref": "<file path>", "change": "changed|new", "note": "what changed here, and how it serves the request" } ] } ] }',
-  'Then run build.mjs. Use { "tasks": [] } when nothing was worked on.');
+  `Then run build.mjs. Use { "updatedAt": "${updatedAt}", "tasks": [] } when nothing was worked on.`);
 const changedSince = !!changes && [...Object.values(changes.files), ...Object.values(changes.routes)].some((a) => a.length);
-// nothingRecent: no changes since the last map, nothing uncommitted and no commits, so recent-work.json is { "tasks": [] }
+// nothingRecent: no changes since the last map, nothing uncommitted and no commits.
 if (args.json) await printJson({ ...data, nothingRecent: !changedSince && !data.repos.length, text: L.join('\n') });
 else console.log(L.join('\n'));
