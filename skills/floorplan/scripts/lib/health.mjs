@@ -397,6 +397,20 @@ function useArgName(arg) {
   if (NOT_GUARD_MIDDLEWARE.test(snake(last)) || NOT_A_CHECK.test(snake(last))) return null;
   return [...segs].reverse().find(isUseGuard) || null;
 }
+/**
+ * An inline middleware in app.use(…) or router.use(…) that turns callers away itself and lets the rest through:
+ * (req, res, next) => { if (…) return res.status(401).json(…); next(); } (#244). It needs both a 401/403 answer
+ * and a call to next(), so a handler that only answers, or an error handler (err, req, res, next), doesn't count.
+ */
+function inlineUseRefusesCaller(arg) {
+  const code = arg.replace(JS_STRING, '""').replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/\/\/[^\n]*/g, ' ').trim();
+  const head = /^(?:async\s+)?(?:function\b[^(]*\(([^)]*)\)|\(([^)]*)\)\s*=>)\s*\{/.exec(code);
+  if (!head) return false;
+  const params = (head[1] ?? head[2]).split(',').map((s) => s.trim()).filter(Boolean);
+  if (params.length < 2 || params.length > 3) return false;
+  const body = code.slice(head[0].length);
+  return /\.(?:status|sendStatus)\(\s*40[13]\s*\)|\bstatusCode\s*=\s*40[13]\b/.test(body) && /(?<![\w$.])next\s*\(\s*\)/.test(body);
+}
 // NestJS guards that check the caller (AuthGuard, JwtAuthGuard, RolesGuard), not rate limits or quotas
 const isNestAuthGuard = (name) => isGuardName(name) && !/rate_?limit|throttl|quota|limiter/i.test(snake(name));
 // an app-wide one also needs a name that says what it checks, past the word "guard" (see isUseGuard)
@@ -719,7 +733,7 @@ function jsRoutes(src, f, out) {
     if (/(^|[^:])\/\//.test(before.slice(before.lastIndexOf('\n') + 1))) continue; // commented out
     const args = callArgs(src, m.index + m[0].length);
     if (!args?.length || /^\s*['"`]/.test(args[0])) continue; // a path first: mounted, not app-wide
-    const name = args.map(useArgName).find(Boolean);
+    const name = args.map(useArgName).find(Boolean) || (args.some(inlineUseRefusesCaller) ? `the check inside ${m[1]}.use()` : null);
     if (name) uses.push({ v: m[1], line: lineOf(m.index), name });
   }
   for (const u of uses) if (u.v === 'app' || u.v === 'server') out.push({ k: 'global-guard', framework: 'express', name: u.name, line: u.line });

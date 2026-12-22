@@ -147,3 +147,26 @@ test('Health names the app-wide check that alone protects endpoints (#72)', () =
   assert.deepEqual(graph.health.appWide, [{ name: 'requireAuth', file: 'server/index.ts', line: 5, endpoints: 1 }]);
   assert.equal(mapWith(`app.use(cors());`).health.appWide, undefined);
 });
+
+test('Express: an inline router.use() that turns callers away protects the routes after it (#244)', () => {
+  const refuse = `router.use((req, res, next) => {\n  if (req.headers['x-cron-secret'] !== process.env.CRON_SECRET) return res.status(401).json({ error: 'Unauthorized' });\n  next();\n});`;
+  const app = (jobsBody) => ({
+    'package.json': JSON.stringify({ name: 'shop', dependencies: { express: '^4.0.0' } }),
+    'server/index.js': `import express from 'express';\nimport jobs from './jobs.js';\nconst app = express();\napp.use('/api', jobs);\n`,
+    'server/jobs.js': [`import { Router } from 'express';`, `const router = Router();`, ...jobsBody, `export default router;`].join('\n'),
+  });
+  const route = `router.post('/jobs/run', (req, res) => res.status(202).end());`;
+  assert.deepEqual(openIn(app([refuse, route])), []);
+  // a route above it stays open (the route right above is read as checking inside its handler, since the
+  // lines after a route up to the next one count as its handler, so another route sits in between)
+  const another = `router.post('/jobs/stop', (req, res) => res.status(202).end());`;
+  assert.deepEqual(openIn(app([route, another, refuse])), ['POST /api/jobs/run']);
+});
+
+test('Express: an inline app.use() counts only when it answers 401/403 and calls next() (#244)', () => {
+  assert.deepEqual(openEndpoints(mapWith(`app.use(async function (req, res, next) {\n  const user = await lookUp(req.headers.authorization);\n  if (!user) return res.sendStatus(403);\n  next();\n});`)), []);
+  // logging, an error handler and a handler that only answers don't turn callers away before the routes
+  assert.deepEqual(openEndpoints(mapWith(`app.use((req, res, next) => { console.log(req.method, req.url); next(); });`)), OPEN);
+  assert.deepEqual(openEndpoints(mapWith(`app.use((err, req, res, next) => { res.status(401).json({ error: err.message }); next(); });`)), OPEN);
+  assert.deepEqual(openEndpoints(mapWith(`app.use((req, res) => { res.status(401).end(); });`)), OPEN);
+});
